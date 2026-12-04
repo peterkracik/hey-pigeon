@@ -152,6 +152,53 @@ pub fn settle_follow_ups<S: Store>(
     Ok(cleared)
 }
 
+/// New mail in a thread the user set aside ("Remind me" or "Need reply")
+/// brings it back to the inbox, so the message can't get lost in a list
+/// the user isn't looking at. Call before `messages` (the provider's fresh
+/// snapshot of the thread) is upserted: a message counts when it is not in
+/// the store yet, came from someone else (no SENT, no DRAFT) and landed in
+/// the inbox (a filter that skips the inbox doesn't resurface). Clears the
+/// reminder, the follow-up marker and the flag, locally and in the
+/// cross-device map. Returns whether the thread was resurfaced.
+pub fn resurface_on_new_mail<S: Store>(
+    store: &S,
+    account_id: &AccountId,
+    thread_id: &ThreadId,
+    messages: &[Message],
+) -> Result<bool, StoreError> {
+    let Some(thread) = store.get_thread(thread_id)? else {
+        return Ok(false);
+    };
+    if thread.scheduled_at.is_none() && !thread.needs_reply {
+        return Ok(false);
+    }
+    let known = store.list_message_meta(thread_id)?;
+    let has = |m: &Message, l: &str| m.label_ids.iter().any(|x| x == l);
+    let new_inbound = messages.iter().any(|m| {
+        !known.iter().any(|k| k.id == m.id)
+            && has(m, "INBOX")
+            && !has(m, "SENT")
+            && !has(m, "DRAFT")
+    });
+    if !new_inbound {
+        return Ok(false);
+    }
+    if thread.scheduled_at.is_some() {
+        store.set_schedule(thread_id, None)?;
+        crate::devsync::record_reminder(store, account_id, thread_id, None)?;
+    }
+    if thread.follow_up_since.is_some() {
+        store.set_follow_up(thread_id, None)?;
+        crate::devsync::record_follow_up(store, account_id, thread_id, None)?;
+    }
+    if thread.needs_reply {
+        store.set_needs_reply(thread_id, false)?;
+        crate::devsync::record_needs_reply(store, account_id, thread_id, false)?;
+    }
+    log::info!("resurface({thread_id}): new mail, back in the inbox");
+    Ok(true)
+}
+
 /// M2 delta loop: apply the provider's history feed since the stored
 /// checkpoint, then advance the checkpoint. Falls back to a full backfill
 /// when the checkpoint is missing or expired (Gmail 404s an old historyId).
@@ -194,6 +241,10 @@ pub async fn delta_sync<M: MailProvider, S: Store>(
             Err(e) => return Err(e.into()),
         };
         for change in &page.changes {
+            // Before the upsert: "new" means not yet in the store.
+            if let HistoryChange::MessageAdded { thread, messages } = change {
+                resurface_on_new_mail(store, account_id, &thread.id, messages)?;
+            }
             apply_change(store, change, &mut touched)?;
             if let HistoryChange::MessageAdded { thread, .. } = change {
                 added.push(thread.id.clone());
@@ -734,7 +785,8 @@ mod tests {
         );
     }
 
-    /// A plain reminder (no follow-up marker) is never touched by replies.
+    /// `settle_follow_ups` leaves a plain reminder (no follow-up marker)
+    /// alone; new mail resurfacing it is `resurface_on_new_mail`'s job.
     #[test]
     fn plain_reminder_survives_replies() {
         let store = MemStore::default();
@@ -1265,6 +1317,86 @@ mod tests {
         assert!(labels
             .iter()
             .any(|l| l.name == "Projects" && l.account_id == "a1"));
+    }
+
+    /// New mail in a thread set aside under "Remind me" or "Need reply"
+    /// brings it back to the inbox (and clears both on every device); the
+    /// user's own message and a re-delivered snapshot of known mail don't.
+    #[tokio::test]
+    async fn delta_new_mail_resurfaces_reminded_and_needs_reply_threads() {
+        let (provider, store) = synced_fixture(3).await;
+        let acc = "a1".to_string();
+        let inbox = store
+            .list_threads(None, &ThreadFilter::Inbox, None, 10)
+            .unwrap();
+        let (snoozed, flagged, mine) = (inbox[0].clone(), inbox[1].clone(), inbox[2].clone());
+        store.set_schedule(&snoozed.id, Some(i64::MAX)).unwrap();
+        store.set_follow_up(&snoozed.id, Some(i64::MAX)).unwrap();
+        crate::devsync::record_reminder(&store, &acc, &snoozed.id, Some(i64::MAX)).unwrap();
+        store.set_needs_reply(&flagged.id, true).unwrap();
+        crate::devsync::record_needs_reply(&store, &acc, &flagged.id, true).unwrap();
+        store.set_needs_reply(&mine.id, true).unwrap();
+        let in_inbox = |id: &str| {
+            store
+                .list_threads(None, &ThreadFilter::Inbox, None, 10)
+                .unwrap()
+                .iter()
+                .any(|t| t.id == id)
+        };
+        assert!(!in_inbox(&snoozed.id) && !in_inbox(&flagged.id) && !in_inbox(&mine.id));
+
+        // `extra` = the new message appended to the thread's snapshot.
+        let added = |t: &Thread, extra: Option<Message>| {
+            let mut messages = store.list_message_meta(&t.id).unwrap();
+            messages.extend(extra);
+            HistoryChange::MessageAdded {
+                thread: t.clone(),
+                messages,
+            }
+        };
+        let reply = |t: &Thread, labels: &[&str]| {
+            let mut m = store.list_message_meta(&t.id).unwrap()[0].clone();
+            m.id = format!("{}:new", t.id);
+            m.date += 1;
+            m.label_ids = labels.iter().map(|l| l.to_string()).collect();
+            Some(m)
+        };
+
+        // A snapshot of mail already known changes nothing.
+        provider.push_history(added(&snoozed, None), "hist-2");
+        delta_sync(&provider, &store, &acc, 30).await.unwrap();
+        assert!(!in_inbox(&snoozed.id));
+
+        provider.push_history(
+            added(&snoozed, reply(&snoozed, &["INBOX", "UNREAD"])),
+            "hist-3",
+        );
+        provider.push_history(
+            added(&flagged, reply(&flagged, &["INBOX", "UNREAD"])),
+            "hist-3",
+        );
+        provider.push_history(added(&mine, reply(&mine, &["SENT"])), "hist-3");
+        delta_sync(&provider, &store, &acc, 30).await.unwrap();
+
+        assert!(in_inbox(&snoozed.id), "reminded thread is back");
+        assert!(in_inbox(&flagged.id), "needs-reply thread is back");
+        assert!(!in_inbox(&mine.id), "my own message doesn't resurface");
+        let s = store.get_thread(&snoozed.id).unwrap().unwrap();
+        assert_eq!((s.scheduled_at, s.follow_up_since), (None, None));
+        assert!(!store.get_thread(&flagged.id).unwrap().unwrap().needs_reply);
+        assert!(store.get_thread(&mine.id).unwrap().unwrap().needs_reply);
+        let entries = store.sync_entries(&acc).unwrap();
+        let tomb = |key: &str| {
+            entries
+                .iter()
+                .find(|e| e.key == key)
+                .map(|e| e.value.is_none())
+        };
+        assert_eq!(tomb(&crate::devsync::reminder_key(&snoozed.id)), Some(true));
+        assert_eq!(
+            tomb(&crate::devsync::needs_reply_key(&flagged.id)),
+            Some(true)
+        );
     }
 
     #[tokio::test]

@@ -328,7 +328,7 @@ Archiving an email should feel like checking off a task.
 | 0 / 1 / 2 | unified / account 1 / account 2 |
 | g i / g a | go inbox / go archive |
 | n | need reply (waiting on my answer) |
-| h | remind me — moves the thread from the inbox to Scheduled until the reminder is removed or the thread is done; optionally "only if no reply" (follow-up) |
+| h | remind me — moves the thread from the inbox to Scheduled until the reminder is removed, the thread is done or new mail arrives in it; optionally "only if no reply" (follow-up) |
 | i | show / hide AI summaries (list: all day groups; thread: the thread summary) |
 | ? | keyboard shortcut cheat sheet |
 
@@ -374,7 +374,7 @@ is tiny — a few KB:
 
 | State | Where it lives today | Sync? |
 | --- | --- | --- |
-| Reminders (`threads.scheduled_at`) — a thread with a reminder (or flagged "needs reply") leaves the inbox list and unread badge for Scheduled (Need reply); both lists hold only mail still in the inbox, and marking it done clears the reminder and the flag. Once due it notifies and counts toward the Scheduled badge | SQLite, per thread, per account | **yes** — the one that hurts |
+| Reminders (`threads.scheduled_at`) — a thread with a reminder (or flagged "needs reply") leaves the inbox list and unread badge for Scheduled (Need reply); both lists hold only mail still in the inbox, and marking it done clears the reminder and the flag. New mail from someone else in such a thread clears both too, so the thread is back in the inbox and the message can't get lost. Once due it notifies and counts toward the Scheduled badge | SQLite, per thread, per account | **yes** — the one that hurts |
 | Need reply flag (`threads.needs_reply`) | SQLite, per thread, per account | yes — same path as reminders (`needs_reply:<thread_id>` keys) |
 | Follow-up marker (`threads.follow_up_since`) — "remind me if no reply", cleared by the sync loop once someone else writes in the thread | SQLite, per thread, per account | yes — same path (`follow_up:<thread_id>` keys) |
 | Account name, color, signature | SQLite `accounts` | yes — `account:<field>` keys on the account's own file |

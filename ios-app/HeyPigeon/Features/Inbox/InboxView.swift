@@ -834,6 +834,13 @@ struct RowMenu: View {
         if !model.triageLabels.isEmpty {
             Menu { TriageLabelToggles(row: row) } label: { Label("Jev labels", systemImage: "sparkles") }
         }
+        // The newest sender's address, without opening the thread (an
+        // open message's sender name has the same, PersonMenu).
+        if !row.lastFromAddress.isEmpty {
+            Button { model.copyAddress(row.lastFromAddress) } label: {
+                Label("Copy sender's address", systemImage: "doc.on.doc")
+            }
+        }
         Divider()
         FolderMoveItem(row: row)
         Button(role: .destructive) { IntentDonations.deleted(row, in: model); model.delete(row) } label: {

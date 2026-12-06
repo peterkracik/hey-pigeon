@@ -195,6 +195,12 @@ struct MainWindow: View {
             state.openBundles(at: model.bundlesStartId)
             model.bundlesStartId = nil
         }
+        // A search asked for from a thread (a sender's "Search mail from
+        // them", AppModel.searchMail) shows in the list: the Bundles page
+        // over it goes, as the phone's cover does.
+        .onChange(of: model.tab) { _, tab in
+            if tab == .search, state.showBundles { state.closeBundles() }
+        }
         .onAppear {
             state.openInWindow = { id in openWindow(id: MacWindows.thread, value: id) }
             restoreWindow()

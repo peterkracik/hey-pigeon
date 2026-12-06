@@ -1,11 +1,10 @@
 // The people in an open message's header (docs/specs/people-in-a-message.md):
 // who a message went to, in what order; Search mail from them; Block
-// from a message's sender; the list going empty under an action; and
-// a bare address in an HTML body becoming a mailto: link.
+// from a message's sender; the list going empty under an action. A bare
+// address becoming a mailto: link is RenderTests' (a real page load).
 
 import Foundation
 import Testing
-import WebKit
 @testable import HeyPigeon
 
 struct PersonMenuRuleTests {
@@ -52,29 +51,5 @@ struct PersonMenuModelTests {
         #expect(model.blockable("Spam@Shop.test") == "spam@shop.test")
         model.block(sender: "spam@shop.test", row: nil)
         #expect(model.blockable("SPAM@shop.test") == nil)
-    }
-}
-
-/// R7: a bare address in an HTML body is a mailto: link, a URL stays a
-/// web link (an address inside it is the URL's), and text already in a
-/// link is left alone.
-@MainActor
-struct LinkifyAddressTests {
-    @Test func aBareAddressBecomesAMailtoLink() async throws {
-        let config = WKWebViewConfiguration()
-        config.defaultWebpagePreferences.allowsContentJavaScript = false
-        let web = WKWebView(frame: CGRect(x: 0, y: 0, width: 400, height: 400), configuration: config)
-        let html = #"<p>Write to ana.novak@acme.test, or see https://acme.test/team@2026 and <a href="https://acme.test">bob@acme.test</a>.</p>"#
-        web.loadHTMLString(html, baseURL: nil)
-        // The page has loaded once its body is there; never wait forever.
-        var ready = false
-        for _ in 0..<100 where !ready {
-            try await Task.sleep(for: .milliseconds(100))
-            ready = ((try? await web.evaluateJavaScript("document.body ? 'y' : ''")) as? String) == "y"
-        }
-        try #require(ready, "the page did not load")
-        let links = (try? await web.evaluateJavaScript(MailDocument.linkifyScript
-            + "JSON.stringify(Array.from(document.querySelectorAll('a')).map(function (a) { return a.getAttribute('href'); }))")) as? String
-        #expect(links == #"["mailto:ana.novak@acme.test","https://acme.test/team@2026","https://acme.test"]"#)
     }
 }

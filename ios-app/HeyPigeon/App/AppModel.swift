@@ -1745,6 +1745,18 @@ final class AppModel {
         composeDraft = draft
     }
 
+    /// Mail from this person: the search with its From filter set and no
+    /// words, over the list (the thread that asked has closed). The
+    /// sheets and the Bundles cover close: the search is under them.
+    func searchMail(from address: String, name: String) {
+        showSidebar = false
+        showSettings = false
+        showBundles = false
+        tab = .search
+        if !searchText.isEmpty { searchText = "" }
+        searchFilters = SearchFilters(from: SearchPerson(name: name.isEmpty ? address : name, address: address.lowercased()))
+    }
+
     /// A sender's address, from the name in an open message's header, on
     /// the clipboard. The name alone does not say which address wrote.
     func copyAddress(_ address: String) {
@@ -2051,7 +2063,15 @@ final class AppModel {
     /// address (the newest mail in Sent and in a thread just answered is
     /// theirs), or a thread that is in Spam already.
     func blockableSender(of row: ThreadRow) -> String? {
-        let address = row.lastFromAddress.lowercased()
+        blockable(row.lastFromAddress)
+    }
+
+    /// The address as "Block" would block it, nil when there is nothing to
+    /// offer: empty, blocked already, one of the user's own, or the folder
+    /// on screen is Spam. The thread's More menu asks for its newest
+    /// sender, a message's sender menu for that message's.
+    func blockable(_ address: String) -> String? {
+        let address = address.lowercased()
         guard !address.isEmpty, view != .spam, !isBlocked(address),
               !accounts.contains(where: { EmailAddress.same($0.email, address) }) else { return nil }
         return address
@@ -2599,6 +2619,13 @@ final class AppModel {
         }
     }
 
+    /// Whether an action that took a row out of the list emptied it: there
+    /// were rows, none is left, no page is still to load and no parcel
+    /// card stands in the list (a card alone is not "All clear").
+    nonisolated static func clearsList(had: Bool, left: Int, hasMore: Bool, parcels: Int) -> Bool {
+        had && left == 0 && !hasMore && parcels == 0
+    }
+
     private func perform(_ action: MailAction, on row: ThreadRow, toast text: String? = nil, undo: (() -> Void)? = nil) {
         // Slide the row out immediately in views where the action removes it.
         // Animated here, where the rows change: the list used to carry an
@@ -2612,7 +2639,17 @@ final class AppModel {
         if case .untrash = action, view == .trash { leaves = true }
         if leaves {
             // The one animation of note; with Reduce Motion the row just goes.
+            let had = !rows.isEmpty
             withAnimation(Motion.animation(.easeOut(duration: 0.15))) { rows.removeAll { $0.id == row.id } }
+            if Self.clearsList(had: had, left: rows.count, hasMore: hasMore, parcels: inboxParcels.count) {
+                // The list's last row just went: "All clear" is what shows
+                // next. After the action's own tap, as the row finishes
+                // sliding out, so the two do not blur into one.
+                Task {
+                    try? await Task.sleep(for: .milliseconds(180))
+                    Haptics.success()
+                }
+            }
         }
         Task {
             do {

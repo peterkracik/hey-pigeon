@@ -205,6 +205,19 @@ struct SanitizedMailRenderTests {
         #expect(picked == "i none")
     }
 
+    /// A bare address in an HTML body is a mailto: link
+    /// (docs/specs/people-in-a-message.md R8); a URL stays a web link
+    /// (an address inside it is the URL's), and text already in a link is
+    /// left alone.
+    @Test func aBareAddressBecomesAMailtoLink() async throws {
+        let html = #"<p>Write to ana.novak@acme.test, or see https://acme.test/team@2026 and <a href="https://acme.test">bob@acme.test</a>.</p>"#
+        let page = Page()
+        try #require(await page.load(MailDocument.wrap(MailHTML.sanitize(html), allowRemoteImages: false, dark: false)))
+        let links = await page.string(MailDocument.linkifyScript
+            + "JSON.stringify(Array.from(document.querySelectorAll('a')).map(function (a) { return a.getAttribute('href'); }))")
+        #expect(links == #"["mailto:ana.novak@acme.test","https://acme.test/team@2026","https://acme.test"]"#)
+    }
+
     @Test func aPlainReplyComesThroughUntouchedInWhatMatters() async throws {
         let reply = #"<div dir="ltr">Sounds good, see you at 8.<br><br><a href="mailto:tomas@friends.test?subject=Ride">tomas@friends.test</a></div>"#
         let clean = MailHTML.sanitize(reply)

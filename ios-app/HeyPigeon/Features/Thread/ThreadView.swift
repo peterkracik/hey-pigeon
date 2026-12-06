@@ -80,6 +80,24 @@ struct ThreadView: View {
 
     private var participants: String { detail?.participantNames ?? row.fromSummary }
 
+    /// A person's menu in a message's header (PersonMenu). Search and
+    /// Block leave the thread: the search is over the list, and a blocked
+    /// sender's thread goes to Spam, as Block in the More menu does.
+    private func act(_ action: PersonAction) {
+        switch action {
+        case .copy(let address):
+            model.copyAddress(address)
+        case .write(let address):
+            model.compose(SendDraft(to: [address]))
+        case .searchFrom(let address, let name):
+            onClose()
+            model.searchMail(from: address, name: name)
+        case .block(let address):
+            model.block(sender: address, row: current)
+            onClose()
+        }
+    }
+
     /// Reply all when it would copy someone, else Reply — asked of the
     /// draft itself, so the pill and the recipients agree (mail to the
     /// user's alias alone said "Reply all" and then copied nobody).
@@ -438,7 +456,8 @@ struct ThreadView: View {
                     MessageRow(message: m, expanded: open, attachments: attachments[m.id] ?? [], names: names,
                                shape: ThreadChrome.rowShape(first: index == 0, last: index == lastIndex),
                                ruled: index != lastIndex,
-                               replyFoot: ThreadChrome.replyAtFoot && index == lastIndex && inlineDraft == nil) {
+                               replyFoot: ThreadChrome.replyAtFoot && index == lastIndex && inlineDraft == nil,
+                               onPerson: act) {
                         allCollapsed = false
                         if expanded.contains(m.id) { expanded.remove(m.id) } else { expanded.insert(m.id) }
                     } onAction: { kind in run(kind, on: m) } onAdvanced: { action in
@@ -990,6 +1009,8 @@ struct MessageRow: View {
     var ruled = true
     /// Ends with Reply · Reply all · Forward (the Mac's last message).
     var replyFoot = false
+    /// The sender's name and the "to" line were used (MessageHeaderLine).
+    var onPerson: ((PersonAction) -> Void)?
     let onToggle: () -> Void
     let onAction: (ReplyKind) -> Void
     /// One of the message's Advanced actions was chosen (MessageAdvanced).
@@ -1008,7 +1029,7 @@ struct MessageRow: View {
                 // (MessageHeaderLine), with this row's ••• ending its
                 // "to" line.
                 MessageHeaderLine(message: message, expanded: expanded, names: names,
-                                  hasAttachments: !files.isEmpty) {
+                                  hasAttachments: !files.isEmpty, onPerson: onPerson) {
                     if expanded { actionsMenu }
                 }
             }

@@ -652,6 +652,50 @@ enum MailDocument {
         html.components(separatedBy: trackerMarker).count - 1
     }
 
+    /// Wraps URLs that the mail only wrote as text (outside any <a>) in
+    /// links, so taps reach decidePolicyFor like any other link. Same
+    /// rules as desktop-app/src/lib/linkify.ts: trailing sentence
+    /// punctuation and an unbalanced ")" stay outside the link. A bare
+    /// address becomes a mailto: link, which opens the composer
+    /// (`open(_:)`), as the plain-text body's data detector does.
+    static let linkifyScript = #"""
+    (function () {
+      var re = /\b(?:https?:\/\/|www\.)[^\s<>"'`]+|[A-Z0-9._%+-]+@[A-Z0-9-]+(?:\.[A-Z0-9-]+)*\.[A-Z]{2,}/gi;
+      function trim(u) {
+        for (;;) {
+          var c = u.charAt(u.length - 1);
+          if (c && ".,;:!?*_~]}".indexOf(c) >= 0) u = u.slice(0, -1);
+          else if (c === ")" && u.split("(").length <= u.split(")").length - 1) u = u.slice(0, -1);
+          else return u;
+        }
+      }
+      if (!document.body) return;
+      var w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT), nodes = [], n;
+      while ((n = w.nextNode())) {
+        if (/https?:\/\/|www\.|@/i.test(n.nodeValue) && !(n.parentElement && n.parentElement.closest("a,style,title,textarea"))) nodes.push(n);
+      }
+      nodes.forEach(function (node) {
+        var text = node.nodeValue, frag = document.createDocumentFragment(), pos = 0, m, found = false;
+        re.lastIndex = 0;
+        while ((m = re.exec(text))) {
+          var url = trim(m[0]);
+          if (url.length < 5 || url.toLowerCase() === "www.") continue;
+          if (m.index > pos) frag.appendChild(document.createTextNode(text.slice(pos, m.index)));
+          var a = document.createElement("a");
+          a.href = /^www\./i.test(url) ? "https://" + url : /^https?:/i.test(url) ? url : "mailto:" + url;
+          a.textContent = url;
+          frag.appendChild(a);
+          pos = m.index + url.length;
+          re.lastIndex = pos;
+          found = true;
+        }
+        if (!found) return;
+        if (pos < text.length) frag.appendChild(document.createTextNode(text.slice(pos)));
+        node.parentNode.replaceChild(frag, node);
+      });
+    })();
+    """#
+
     /// A link whose text names one site and whose address is another's
     /// gets the real host written after it ("paypal.com → evil.example"),
     /// and the page counts them in `window.__pigeonLinkWarnings` for the
@@ -1142,7 +1186,7 @@ private struct HTMLView {
             // allowsContentJavaScript only blocks the mail's own scripts; this
             // app-injected one still runs. Linkify, fold the quote, shrink a
             // too-wide layout to fit, then measure.
-            let script = Self.linkifyScript + MailDocument.linkWarningScript + Self.quoteScript(hide: !parent.showQuoted) + Self.fitScript
+            let script = MailDocument.linkifyScript + MailDocument.linkWarningScript + Self.quoteScript(hide: !parent.showQuoted) + Self.fitScript
                 + "[window.__pigeonFrameHeight ? window.__pigeonFrameHeight() : document.documentElement.scrollHeight + 4,"
                 + " window.__pigeonQuote === true, window.__pigeonLinkWarnings || 0]"
             webView.evaluateJavaScript(script) { [weak self] result, _ in
@@ -1234,48 +1278,6 @@ private struct HTMLView {
             })();
             """#
         }
-
-        /// Wraps URLs that the mail only wrote as text (outside any <a>) in
-        /// links, so taps reach decidePolicyFor like any other link. Same
-        /// rules as desktop-app/src/lib/linkify.ts: trailing sentence
-        /// punctuation and an unbalanced ")" stay outside the link.
-        static let linkifyScript = #"""
-        (function () {
-          var re = /\b(?:https?:\/\/|www\.)[^\s<>"'`]+/gi;
-          function trim(u) {
-            for (;;) {
-              var c = u.charAt(u.length - 1);
-              if (c && ".,;:!?*_~]}".indexOf(c) >= 0) u = u.slice(0, -1);
-              else if (c === ")" && u.split("(").length <= u.split(")").length - 1) u = u.slice(0, -1);
-              else return u;
-            }
-          }
-          if (!document.body) return;
-          var w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT), nodes = [], n;
-          while ((n = w.nextNode())) {
-            if (/https?:\/\/|www\./i.test(n.nodeValue) && !(n.parentElement && n.parentElement.closest("a,style,title,textarea"))) nodes.push(n);
-          }
-          nodes.forEach(function (node) {
-            var text = node.nodeValue, frag = document.createDocumentFragment(), pos = 0, m, found = false;
-            re.lastIndex = 0;
-            while ((m = re.exec(text))) {
-              var url = trim(m[0]);
-              if (url.length < 5 || url.toLowerCase() === "www.") continue;
-              if (m.index > pos) frag.appendChild(document.createTextNode(text.slice(pos, m.index)));
-              var a = document.createElement("a");
-              a.href = /^www\./i.test(url) ? "https://" + url : url;
-              a.textContent = url;
-              frag.appendChild(a);
-              pos = m.index + url.length;
-              re.lastIndex = pos;
-              found = true;
-            }
-            if (!found) return;
-            if (pos < text.length) frag.appendChild(document.createTextNode(text.slice(pos)));
-            node.parentNode.replaceChild(frag, node);
-          });
-        })();
-        """#
     }
 }
 

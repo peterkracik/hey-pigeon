@@ -14,7 +14,6 @@
 import SwiftUI
 
 struct MessageHeaderLine<Trailing: View>: View {
-    @Environment(AppModel.self) private var model
     let message: MessageItem
     let expanded: Bool
     /// In the thread itself: the time of an open or an unread message is
@@ -31,6 +30,10 @@ struct MessageHeaderLine<Trailing: View>: View {
     /// paperclip before the time, as on a row of the list, so a closed
     /// message in a long thread says which one has them.
     var hasAttachments = false
+    /// Set by the thread: the sender's name and the "to" line of an open
+    /// message become menus of their addresses (`PersonMenu`). Nil in
+    /// the composer's history, which is for reading back.
+    var onPerson: ((PersonAction) -> Void)?
     /// What ends the "to" line of an open message (the thread's •••).
     /// Not after the time: the times of open and closed messages then
     /// ended at two different right edges.
@@ -60,8 +63,7 @@ struct MessageHeaderLine<Trailing: View>: View {
             }
             if expanded {
                 HStack(spacing: 8) {
-                    Text("to \(ThreadDetail.recipientLine(message.to, names: names))")
-                        .font(Theme.tag).foregroundStyle(Theme.textTertiary).lineLimit(1)
+                    recipients
                     Spacer(minLength: 0)
                     // Taller than the line it ends: it overhangs it, so
                     // the header keeps its height.
@@ -100,37 +102,93 @@ struct MessageHeaderLine<Trailing: View>: View {
         .contentShape(Rectangle())
     }
 
-    /// The sender's name. In an open message of the thread it is a menu:
-    /// the name alone does not say which address wrote (a display name is
-    /// the sender's to choose), so the menu's title is the address, and
-    /// it can be copied or written to. A closed message's tap opens it,
-    /// as before; the composer's history is only for reading back.
+    /// The sender's name. In an open message of the thread it is a menu
+    /// (`PersonMenu`): the name alone does not say which address wrote
+    /// (a display name is the sender's to choose). A closed message's tap
+    /// opens it, as before; the composer's history is only for reading back.
     @ViewBuilder private var sender: some View {
-        let name = Text(message.isMine ? "Me" : message.fromName)
+        let label = message.isMine ? "Me" : message.fromName
+        let name = Text(label)
             .font(Theme.sender(stands))
             .foregroundStyle(stands ? Theme.textPrimary : Theme.textSecondary)
             .lineLimit(1)
             // Unread is the bold weight, as on a row.
-        if inThread, expanded, !message.fromAddress.isEmpty {
+        if let onPerson, expanded, !message.fromAddress.isEmpty {
             Menu {
-                Section(message.fromAddress) {
-                    Button("Copy address", systemImage: "doc.on.doc") {
-                        model.copyAddress(message.fromAddress)
-                    }
-                    Button("New message", systemImage: "square.and.pencil") {
-                        model.compose(SendDraft(to: [message.fromAddress]))
-                    }
-                }
+                PersonMenu(address: message.fromAddress, isSender: !message.isMine, name: message.fromName, onPerson: onPerson)
             } label: {
-                name.tapArea(horizontal: 0, vertical: 11)
+                name.tapArea(vertical: 11)
             }
             .labelOnlyMenu()
             .help(message.fromAddress)
-            .accessibilityLabel(message.isMine ? "Me" : message.fromName)
+            .accessibilityLabel(label)
             .accessibilityValue(message.fromAddress)
             .accessibilityHint("Shows the address, to copy it or write to it")
         } else {
             name
+        }
+    }
+
+    /// "to …": in an open message of the thread, a menu of everyone it
+    /// went to (To, then Cc), each with their address, as the sender's
+    /// name is. The line names people the thread knows by name only.
+    @ViewBuilder private var recipients: some View {
+        let line = Text("to \(ThreadDetail.recipientLine(message.to, names: names))")
+            .font(Theme.tag).foregroundStyle(Theme.textTertiary).lineLimit(1)
+        let everyone = ThreadDetail.people(to: message.to, cc: message.cc)
+        if let onPerson, !everyone.isEmpty {
+            Menu {
+                ForEach(everyone, id: \.self) { address in
+                    let name = names[address.lowercased()]
+                    Menu {
+                        PersonMenu(address: address, isSender: false, onPerson: onPerson)
+                    } label: {
+                        if let name { Text(name); Text(address) } else { Text(address) }
+                    }
+                }
+            } label: {
+                line.tapArea(vertical: 11)
+            }
+            .labelOnlyMenu()
+            .accessibilityHint("Shows each address, to copy it or write to it")
+        } else {
+            line
+        }
+    }
+}
+
+/// What the thread's header offers on a person (`PersonMenu`). The thread
+/// acts on it (`ThreadView.act(_:)`): it knows the row and how to close.
+enum PersonAction: Equatable {
+    case copy(String)
+    case write(String)
+    /// Search mail from them, the search's From filter.
+    case searchFrom(address: String, name: String)
+    /// Block the sender (`AppModel.block`): this thread goes to Spam.
+    case block(String)
+}
+
+/// The items of a person's menu: their address as its title, Copy
+/// address and New message; for the sender also Search mail from them
+/// and, when it can be blocked (`AppModel.blockable`), Block.
+struct PersonMenu: View {
+    let address: String
+    let isSender: Bool
+    /// The name the message gives them, for the search's From filter.
+    var name = ""
+    let onPerson: (PersonAction) -> Void
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        Section(address) {
+            Button("Copy address", systemImage: "doc.on.doc") { onPerson(.copy(address)) }
+            Button("New message", systemImage: "square.and.pencil") { onPerson(.write(address)) }
+            if isSender {
+                Button("Search mail from them", systemImage: "magnifyingglass") { onPerson(.searchFrom(address: address, name: name)) }
+            }
+        }
+        if isSender, let blockable = model.blockable(address) {
+            Button("Block sender", systemImage: "hand.raised.slash", role: .destructive) { onPerson(.block(blockable)) }
         }
     }
 }

@@ -556,6 +556,13 @@ struct ThreadDetail: Hashable, Sendable {
         addresses.map { names[$0.lowercased()] ?? $0 }.joined(separator: ", ")
     }
 
+    /// Everyone a message went to, To before Cc, each address once
+    /// whatever its case: the "to" line's menu (MessageHeaderLine).
+    static func people(to: [String], cc: [String]) -> [String] {
+        var seen = Set<String>()
+        return (to + cc).filter { !$0.isEmpty && seen.insert($0.lowercased()).inserted }
+    }
+
     /// Long threads fold their middle into one "N earlier" row: the first
     /// message stays, then the last two and any unread run just before
     /// them. Returns the indices folded away (never fewer than two), or nil

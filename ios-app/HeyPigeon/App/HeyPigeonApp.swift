@@ -103,10 +103,16 @@ struct RootView: View {
             get: { BarSlot.list(model.listTab) },
             set: { slot in
                 switch slot {
-                case .list(let tab): model.tab = tab
+                case .list(let tab):
+                    // A tap on the tab already shown (back to its top)
+                    // moves nothing and ticks nothing.
+                    if tab != model.listTab { Haptics.selection() }
+                    model.tab = tab
                 // Never selected: the binding goes on answering with the
                 // list, so the bar stays where it was under the composer.
-                case .compose: model.composeDraft = SendDraft()
+                case .compose:
+                    Haptics.light()
+                    model.composeDraft = SendDraft()
                 }
             }
         )) {

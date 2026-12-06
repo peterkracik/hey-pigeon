@@ -153,7 +153,7 @@ struct BundlesStack: View {
                 .navigationDestination(for: BundleRoute.self) { route in
                     switch route {
                     case .bundle(let id):
-                        BundleScreen(bundleId: id, parts: parts, listInset: listInset) { path.append(.thread($0)) }
+                        BundleScreen(bundleId: id, parts: parts, listInset: listInset) { Haptics.selection(); path.append(.thread($0)) }
                             // One screen per bundle. The Mac's sidebar swaps
                             // the bundle at the same depth of the stack, and
                             // without an identity of its own the screen was

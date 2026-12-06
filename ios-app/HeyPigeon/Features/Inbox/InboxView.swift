@@ -287,6 +287,7 @@ struct ListTitle: View {
     @ViewBuilder private var accountMenu: some View {
         Button {
             model.selectedAccountId = nil
+            Haptics.light()
         } label: {
             Label("All accounts", systemImage: model.selectedAccountId == nil ? "checkmark" : "circle.grid.2x2")
         }
@@ -410,8 +411,8 @@ struct TriageSplitBar: View {
     private func segment(_ id: String?, title: String, count: Int) -> some View {
         let on = model.triageFilterId == id
         return Button {
+            if model.triageFilterId != id { Haptics.selection() }
             model.triageFilterId = id
-            Haptics.light()
         } label: {
             segmentLabel(title: title, count: count, on: on)
         }
@@ -645,6 +646,7 @@ struct ThreadList: View {
                 .onTapGesture {
                     Keyboard.dismiss()
                     if model.view == .drafts { model.openDraft(row); return }
+                    Haptics.selection()
                     model.markRead(row)
                     path.append(row)
                 }

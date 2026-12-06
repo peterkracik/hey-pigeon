@@ -1745,6 +1745,14 @@ final class AppModel {
         composeDraft = draft
     }
 
+    /// A sender's address, from the name in an open message's header, on
+    /// the clipboard. The name alone does not say which address wrote.
+    func copyAddress(_ address: String) {
+        Haptics.light()
+        copyText(address)
+        show("Address copied")
+    }
+
     /// Open the composer on a reply to the thread's latest message, the
     /// thread view's own draft shape, with `body` as the text. Never sends.
     func openReply(to row: ThreadRow, all: Bool, body: String?) async throws {
@@ -2694,6 +2702,7 @@ final class AppModel {
     func undoLast() -> Bool {
         pruneUndo()
         guard let last = undoStack.popLast() else { return false }
+        Haptics.light()
         dismissToast(last.id)
         last.run()
         return true
@@ -2703,6 +2712,7 @@ final class AppModel {
     /// stack, wherever in it it was.
     func undo(toast id: UUID) {
         let offered = toasts.first { $0.id == id }?.undo
+        Haptics.light()
         dismissToast(id)
         if let index = undoStack.lastIndex(where: { $0.id == id }) {
             undoStack.remove(at: index).run()

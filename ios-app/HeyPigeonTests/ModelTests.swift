@@ -805,15 +805,14 @@ struct PullDownTests {
     /// the way there, not again past it, not when it is eased back.
     @Test func thePullTicksOnceWhereItBecomesTheRefresh() {
         var pull = PullDown()
-        #expect(!pull.update(overscroll: 60))
-        #expect(pull.update(overscroll: PullDown.longest))
-        #expect(!pull.update(overscroll: 160))
-        #expect(!pull.update(overscroll: 80))
-        #expect(!pull.update(overscroll: 130))
+        // `#expect` takes no mutating call: each answer is read first.
+        let ticks = [60, PullDown.longest, 160, 80, 130].map { pull.update(overscroll: $0) }
+        #expect(ticks == [false, true, false, false, false])
         let opens = pull.released()
         #expect(!opens)
         // The next drag can tick again.
-        #expect(pull.update(overscroll: 120))
+        let again = pull.update(overscroll: 120)
+        #expect(again)
     }
 
     @Test func eachDragStartsFromNothing() {

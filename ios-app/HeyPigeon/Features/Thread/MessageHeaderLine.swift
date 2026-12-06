@@ -26,6 +26,10 @@ struct MessageHeaderLine<Trailing: View>: View {
     /// The thread's people by address (`ThreadDetail.knownNames`), for
     /// the "to" line; an address it does not know is shown as it is.
     var names: [String: String] = [:]
+    /// The message carries files (not a picture its body shows): a
+    /// paperclip before the time, as on a row of the list, so a closed
+    /// message in a long thread says which one has them.
+    var hasAttachments = false
     /// Set by the thread: the sender's name and the "to" line of an open
     /// message become menus of their addresses (`PersonMenu`). Nil in
     /// the composer's history, which is for reading back.
@@ -45,6 +49,10 @@ struct MessageHeaderLine<Trailing: View>: View {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 sender
                 Spacer(minLength: 8)
+                if hasAttachments {
+                    Image(systemName: "paperclip").font(Theme.glyph(.caption)).foregroundStyle(Theme.textTertiary)
+                        .accessibilityLabel("Has attachments")
+                }
                 Text(expanded ? Formatters.messageTime(message.date) : Formatters.rowTime(message.date))
                     .font(Theme.meta)
                     .foregroundStyle(inThread && stands ? Theme.textPrimary : Theme.textTertiary)

@@ -120,6 +120,27 @@ pub struct PersonMatch {
 /// Gmail's per-user quota is per minute, so the waits (2, 4, 8, 16 s plus
 /// jitter, or the server's Retry-After) span most of a quota window.
 const RATE_LIMIT_RETRIES: u32 = 4;
+/// A file download that broke off (the phone's network changed, the
+/// connection was reset) is asked for again this many times before the
+/// error reaches the user: it is a read, and an 11 MB attachment over a
+/// mobile line was cut off often enough to fail every tap.
+const DOWNLOAD_RETRIES: u32 = 2;
+
+/// How a GET's answer is read.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Fetch {
+    /// A small call, held to the request timeout.
+    Small,
+    /// A large answer (a full thread): held to `STALL_TIMEOUT` between
+    /// chunks, gzip as usual.
+    Big,
+    /// An attachment's bytes: `Big`, sent uncompressed and asked for again
+    /// when it breaks off (`DOWNLOAD_RETRIES`). Base64 of a zip, a PDF or
+    /// a picture gains little from gzip, and with gzip on, reqwest reports
+    /// any break in the body as "error decoding response body", which is
+    /// what a zip on a phone showed.
+    File,
+}
 /// Longest single wait on a rate limit, whatever Retry-After says.
 const MAX_BACKOFF: Duration = Duration::from_secs(30);
 
@@ -638,7 +659,7 @@ impl GmailProvider {
         account_id: &AccountId,
         url: &str,
     ) -> Result<T, MailError> {
-        self.get_json_with(account_id, url, false).await
+        self.get_json_with(account_id, url, Fetch::Small).await
     }
 
     /// `get_json` for an answer that may be large (an attachment, a full
@@ -649,42 +670,68 @@ impl GmailProvider {
         account_id: &AccountId,
         url: &str,
     ) -> Result<T, MailError> {
-        self.get_json_with(account_id, url, true).await
+        self.get_json_with(account_id, url, Fetch::Big).await
+    }
+
+    /// An attachment's JSON (`Fetch::File`).
+    async fn get_json_file<T: serde::de::DeserializeOwned>(
+        &self,
+        account_id: &AccountId,
+        url: &str,
+    ) -> Result<T, MailError> {
+        self.get_json_with(account_id, url, Fetch::File).await
     }
 
     async fn get_json_with<T: serde::de::DeserializeOwned>(
         &self,
         account_id: &AccountId,
         url: &str,
-        big: bool,
+        fetch: Fetch,
     ) -> Result<T, MailError> {
         // Reads are idempotent, so a rate limit is retried here with
         // exponential backoff (Gmail's documented remedy) and only reaches
         // the caller once the retries run out.
         let mut attempt = 0;
         let mut refreshed = false;
+        let mut broken = 0;
         loop {
             self.wait_cooldown(account_id).await;
             let token = self.access_token(account_id).await?;
             let mut request = self.http.get(url).bearer_auth(token);
-            if big {
+            if fetch != Fetch::Small {
                 request = request.timeout(TRANSFER_TIMEOUT);
             }
-            let sent = request
-                .send()
-                .await
-                .map_err(|e| MailError::Network(e.to_string()))?;
-            match Self::check(sent).await {
-                Ok(resp) if big => {
-                    let bytes = read_body(resp).await?;
+            if fetch == Fetch::File {
+                // Asking for no encoding also keeps reqwest's decoder out:
+                // it only decodes what the server says it encoded.
+                request = request.header(reqwest::header::ACCEPT_ENCODING, "identity");
+            }
+            let answer = match request.send().await {
+                Ok(sent) => match Self::check(sent).await {
+                    Ok(resp) if fetch != Fetch::Small => read_body(resp).await,
+                    Ok(resp) => {
+                        return resp
+                            .json::<T>()
+                            .await
+                            .map_err(|e| MailError::Provider(e.to_string()))
+                    }
+                    Err(e) => Err(e),
+                },
+                Err(e) => Err(MailError::Network(describe(&e))),
+            };
+            match answer {
+                Ok(bytes) => {
                     return serde_json::from_slice(&bytes)
                         .map_err(|e| MailError::Provider(e.to_string()));
                 }
-                Ok(resp) => {
-                    return resp
-                        .json::<T>()
-                        .await
-                        .map_err(|e| MailError::Provider(e.to_string()))
+                Err(MailError::Network(why))
+                    if fetch == Fetch::File && broken < DOWNLOAD_RETRIES =>
+                {
+                    broken += 1;
+                    log::info!(
+                        "download broke off ({why}), asking again ({broken}/{DOWNLOAD_RETRIES})"
+                    );
+                    tokio::time::sleep(Duration::from_secs(u64::from(broken))).await;
                 }
                 Err(MailError::RateLimited { retry_after_secs })
                     if attempt < RATE_LIMIT_RETRIES =>
@@ -1337,13 +1384,30 @@ fn thread_metadata_url(thread_id: &str) -> String {
 
 /// A response body read chunk by chunk: an error when nothing arrives for
 /// `STALL_TIMEOUT`, however long the whole download takes.
+/// A reqwest error with what caused it: reqwest's own words alone
+/// ("error decoding response body") hid whether the line dropped, the
+/// stream was reset or the bytes were wrong.
+fn describe(e: &reqwest::Error) -> String {
+    let mut text = e.to_string();
+    let mut source = std::error::Error::source(e);
+    while let Some(cause) = source {
+        let line = cause.to_string();
+        if !text.contains(&line) {
+            text.push_str(": ");
+            text.push_str(&line);
+        }
+        source = cause.source();
+    }
+    text
+}
+
 async fn read_body(mut resp: reqwest::Response) -> Result<Vec<u8>, MailError> {
     let mut bytes = Vec::with_capacity(resp.content_length().unwrap_or(0) as usize);
     loop {
         match tokio::time::timeout(STALL_TIMEOUT, resp.chunk()).await {
             Ok(Ok(Some(chunk))) => bytes.extend_from_slice(&chunk),
             Ok(Ok(None)) => return Ok(bytes),
-            Ok(Err(e)) => return Err(MailError::Network(e.to_string())),
+            Ok(Err(e)) => return Err(MailError::Network(describe(&e))),
             Err(_) => return Err(MailError::Network("download stalled".into())),
         }
     }
@@ -2015,7 +2079,7 @@ impl MailProvider for GmailProvider {
                 (Some(d), _) => d.to_string(),
                 (None, Some(aid)) => {
                     let a: WireBody = self
-                        .get_json_big(
+                        .get_json_file(
                             account_id,
                             &format!("{API}/messages/{message_id}/attachments/{aid}"),
                         )
@@ -2095,7 +2159,7 @@ impl MailProvider for GmailProvider {
         } else {
             let aid = &attachment.attachment_id;
             let body: WireBody = self
-                .get_json_big(
+                .get_json_file(
                     account_id,
                     &format!("{API}/messages/{message_id}/attachments/{aid}"),
                 )
@@ -2660,6 +2724,21 @@ fn modify_body(mutation: &Mutation) -> Option<(&ThreadId, serde_json::Value)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A failed request says what lay under reqwest's own words: "error
+    /// sending request" alone did not say the connection was refused.
+    #[tokio::test]
+    async fn a_network_error_names_its_cause() {
+        // Port 9 on the loopback: nothing listens, so the connection is refused.
+        let e = reqwest::Client::new()
+            .get("http://127.0.0.1:9/")
+            .send()
+            .await
+            .unwrap_err();
+        let text = describe(&e);
+        assert!(text.starts_with(&e.to_string()));
+        assert!(text.len() > e.to_string().len(), "{text}");
+    }
 
     #[test]
     fn only_invalid_grant_counts_as_a_refused_grant() {

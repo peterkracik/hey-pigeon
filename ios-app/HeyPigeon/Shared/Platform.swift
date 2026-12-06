@@ -9,7 +9,9 @@
 import AppIntents
 import Foundation
 import SwiftUI
+import UniformTypeIdentifiers
 #if canImport(UIKit)
+import QuickLook
 import UIKit
 #elseif canImport(AppKit)
 import AppKit
@@ -300,6 +302,51 @@ enum Downloads {
         return target
         #else
         throw Failure.unavailable
+        #endif
+    }
+}
+
+/// An attachment Quick Look cannot show (a zip, a disk image, a file of
+/// a type nothing here knows): the Mac hands it to its default app, the
+/// way the Finder would (Archive Utility unpacks a zip); the iPhone and
+/// the iPad offer the share sheet, where Save to Files and the apps that
+/// open it are. Quick Look would only draw the file's icon.
+@MainActor
+enum ExternalFile {
+    /// Whether `file` goes to the system rather than to Quick Look.
+    static func needsExternalApp(_ file: URL) -> Bool {
+        guard let type = UTType(filenameExtension: file.pathExtension), !type.isDynamic else { return true }
+        if type.conforms(to: .archive) || type.conforms(to: .diskImage) || type.conforms(to: .executable) { return true }
+        #if canImport(UIKit)
+        return !QLPreviewController.canPreview(file as NSURL)
+        #else
+        return false
+        #endif
+    }
+
+    /// Open `file` outside the app. False when nothing could take it.
+    @discardableResult
+    static func open(_ file: URL) -> Bool {
+        #if canImport(UIKit)
+        guard let scene = UIApplication.shared.connectedScenes
+                .compactMap({ $0 as? UIWindowScene })
+                .first(where: { $0.activationState == .foregroundActive }),
+              let window = scene.keyWindow ?? scene.windows.first,
+              var top = window.rootViewController else { return false }
+        while let presented = top.presentedViewController { top = presented }
+        let share = UIActivityViewController(activityItems: [file], applicationActivities: nil)
+        // The iPad shows it as a popover: anchored mid-window.
+        if let popover = share.popoverPresentationController {
+            popover.sourceView = window
+            popover.sourceRect = CGRect(x: window.bounds.midX, y: window.bounds.midY, width: 0, height: 0)
+            popover.permittedArrowDirections = []
+        }
+        top.present(share, animated: true)
+        return true
+        #elseif canImport(AppKit)
+        return NSWorkspace.shared.open(file)
+        #else
+        return false
         #endif
     }
 }

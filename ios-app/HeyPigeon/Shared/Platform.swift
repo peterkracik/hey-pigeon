@@ -111,6 +111,16 @@ enum Haptics {
         #endif
     }
 
+    /// A tick for moving between places of equal weight: a tab, a label
+    /// in the bar, a page, a thread opened from its row. The phone's
+    /// selection click; nothing on the Mac, where a click on a sidebar row
+    /// or a list row asks for no answer from the trackpad.
+    static func selection() {
+        #if os(iOS)
+        UISelectionFeedbackGenerator().selectionChanged()
+        #endif
+    }
+
     static func success() {
         #if os(iOS)
         UINotificationFeedbackGenerator().notificationOccurred(.success)
@@ -1285,6 +1295,8 @@ struct SwipePages<Page: Hashable, Content: View>: View {
             ForEach(pages, id: \.self) { page in content(page).tag(page) }
         }
         .tabViewStyle(.page(indexDisplayMode: .never))
+        // A page swiped into place ticks, as a tab chosen in the bar does.
+        .onChange(of: selection) { Haptics.selection() }
         #else
         content(selection)
         #endif

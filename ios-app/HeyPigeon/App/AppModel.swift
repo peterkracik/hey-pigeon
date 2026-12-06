@@ -2694,6 +2694,7 @@ final class AppModel {
     func undoLast() -> Bool {
         pruneUndo()
         guard let last = undoStack.popLast() else { return false }
+        Haptics.light()
         dismissToast(last.id)
         last.run()
         return true
@@ -2703,6 +2704,7 @@ final class AppModel {
     /// stack, wherever in it it was.
     func undo(toast id: UUID) {
         let offered = toasts.first { $0.id == id }?.undo
+        Haptics.light()
         dismissToast(id)
         if let index = undoStack.lastIndex(where: { $0.id == id }) {
             undoStack.remove(at: index).run()

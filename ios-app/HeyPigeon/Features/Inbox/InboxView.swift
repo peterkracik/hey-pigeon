@@ -518,9 +518,16 @@ struct PullDown: Equatable {
     /// The furthest the list was pulled past its top in this drag.
     private(set) var peak: CGFloat = 0
 
-    /// Takes how far the list is past its top (0 when it is not).
-    mutating func update(overscroll: CGFloat) {
+    /// Takes how far the list is past its top (0 when it is not). True
+    /// the once this drag reaches the refresh: the phone ticks there, the
+    /// one moment the pull stops meaning the search. A pull eased back
+    /// after it is still the refresh (`released` reads the peak), so it
+    /// ticks once and never back.
+    @discardableResult
+    mutating func update(overscroll: CGFloat) -> Bool {
+        let crossed = peak < Self.longest && overscroll >= Self.longest
         if overscroll > peak { peak = overscroll }
+        return crossed
     }
 
     /// The finger left the list: whether that pull opens the search.
@@ -536,6 +543,9 @@ struct PullDown: Equatable {
 private struct PullDownReporter: ViewModifier {
     let action: (() -> Void)?
     @State private var pull = PullDown()
+    /// The finger is on the list: only its pull ticks, not the bounce or
+    /// the refresh's spinner settling after it.
+    @State private var dragging = false
 
     func body(content: Content) -> some View {
         if let action {
@@ -543,12 +553,13 @@ private struct PullDownReporter: ViewModifier {
                 .onScrollGeometryChange(for: CGFloat.self) { g in
                     max(0, -(g.contentOffset.y + g.contentInsets.top))
                 } action: { _, overscroll in
-                    pull.update(overscroll: overscroll)
+                    if pull.update(overscroll: overscroll), dragging { Haptics.selection() }
                 }
                 .onScrollPhaseChange { old, new in
                     // A drag begins: what the rubber band did before it
                     // (a bounce at the top) is not this pull.
                     if new == .interacting { pull = PullDown() }
+                    dragging = new == .interacting
                     if old == .interacting, new != .interacting, pull.released() { action() }
                 }
         } else {

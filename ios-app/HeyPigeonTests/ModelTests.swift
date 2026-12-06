@@ -801,6 +801,20 @@ struct PullDownTests {
         #expect(!refresh)
     }
 
+    /// The phone ticks once, where the pull becomes the refresh: not on
+    /// the way there, not again past it, not when it is eased back.
+    @Test func thePullTicksOnceWhereItBecomesTheRefresh() {
+        var pull = PullDown()
+        // `#expect` takes no mutating call: each answer is read first.
+        let ticks = [60, PullDown.longest, 160, 80, 130].map { pull.update(overscroll: $0) }
+        #expect(ticks == [false, true, false, false, false])
+        let opens = pull.released()
+        #expect(!opens)
+        // The next drag can tick again.
+        let again = pull.update(overscroll: 120)
+        #expect(again)
+    }
+
     @Test func eachDragStartsFromNothing() {
         var pull = PullDown()
         pull.update(overscroll: 60)

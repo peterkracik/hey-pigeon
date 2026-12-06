@@ -995,13 +995,20 @@ struct MessageRow: View {
     /// One of the message's Advanced actions was chosen (MessageAdvanced).
     let onAdvanced: (MessageAdvancedAction) -> Void
 
+    /// The message's files: not a picture the body already shows (a
+    /// signature logo), which is not offered again as a file.
+    private var files: [AttachmentItem] {
+        attachments.filter { !InlineImages.isShownInline($0, in: message.bodyHTML) }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Button(action: onToggle) {
                 // The header the composer's history shows too
                 // (MessageHeaderLine), with this row's ••• ending its
                 // "to" line.
-                MessageHeaderLine(message: message, expanded: expanded, names: names) {
+                MessageHeaderLine(message: message, expanded: expanded, names: names,
+                                  hasAttachments: !files.isEmpty) {
                     if expanded { actionsMenu }
                 }
             }
@@ -1015,9 +1022,6 @@ struct MessageRow: View {
                                 inlineImages: attachments.filter { $0.contentId != nil },
                                 translatable: !message.isMine)
                     .padding(.top, 12)
-                // A picture the body already shows (a signature logo) is
-                // not offered again as a file.
-                let files = attachments.filter { !InlineImages.isShownInline($0, in: message.bodyHTML) }
                 if !files.isEmpty {
                     AttachmentChips(attachments: files).padding(.top, 10)
                 }

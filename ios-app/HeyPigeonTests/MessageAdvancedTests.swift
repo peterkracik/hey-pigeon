@@ -148,6 +148,15 @@ struct MessageAdvancedModelTests {
         #expect(copied.text == nil && model.toast?.text == MessageAdvanced.textMissing)
     }
 
+    /// The sender's name in an open message copies their address, from
+    /// the message the device holds, and the toast says so.
+    @Test func copyAddressCopiesTheSendersAddress() async throws {
+        let (_, message) = try await sample()
+        model.copyAddress(message.fromAddress)
+        #expect(copied.text == message.fromAddress)
+        #expect(model.toast?.text == "Address copied")
+    }
+
     /// R7–R9: the sheet opens at once, its headers arrive from Gmail, and
     /// Copy all copies them as they were sent.
     @Test func showHeadersFetchesThemAndCopyAllCopiesThem() async throws {

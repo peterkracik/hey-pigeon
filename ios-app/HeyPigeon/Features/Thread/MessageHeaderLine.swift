@@ -14,6 +14,7 @@
 import SwiftUI
 
 struct MessageHeaderLine<Trailing: View>: View {
+    @Environment(AppModel.self) private var model
     let message: MessageItem
     let expanded: Bool
     /// In the thread itself: the time of an open or an unread message is
@@ -39,11 +40,7 @@ struct MessageHeaderLine<Trailing: View>: View {
         // A closed message is a row of the list: 3 pt between its lines.
         VStack(alignment: .leading, spacing: expanded ? 2 : 3) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(message.isMine ? "Me" : message.fromName)
-                    .font(Theme.sender(stands))
-                    .foregroundStyle(stands ? Theme.textPrimary : Theme.textSecondary)
-                    .lineLimit(1)
-                    // Unread is the bold weight, as on a row.
+                sender
                 Spacer(minLength: 8)
                 Text(expanded ? Formatters.messageTime(message.date) : Formatters.rowTime(message.date))
                     .font(Theme.meta)
@@ -93,6 +90,40 @@ struct MessageHeaderLine<Trailing: View>: View {
             }
         }
         .contentShape(Rectangle())
+    }
+
+    /// The sender's name. In an open message of the thread it is a menu:
+    /// the name alone does not say which address wrote (a display name is
+    /// the sender's to choose), so the menu's title is the address, and
+    /// it can be copied or written to. A closed message's tap opens it,
+    /// as before; the composer's history is only for reading back.
+    @ViewBuilder private var sender: some View {
+        let name = Text(message.isMine ? "Me" : message.fromName)
+            .font(Theme.sender(stands))
+            .foregroundStyle(stands ? Theme.textPrimary : Theme.textSecondary)
+            .lineLimit(1)
+            // Unread is the bold weight, as on a row.
+        if inThread, expanded, !message.fromAddress.isEmpty {
+            Menu {
+                Section(message.fromAddress) {
+                    Button("Copy address", systemImage: "doc.on.doc") {
+                        model.copyAddress(message.fromAddress)
+                    }
+                    Button("New message", systemImage: "square.and.pencil") {
+                        model.compose(SendDraft(to: [message.fromAddress]))
+                    }
+                }
+            } label: {
+                name.tapArea(horizontal: 0, vertical: 11)
+            }
+            .labelOnlyMenu()
+            .help(message.fromAddress)
+            .accessibilityLabel(message.isMine ? "Me" : message.fromName)
+            .accessibilityValue(message.fromAddress)
+            .accessibilityHint("Shows the address, to copy it or write to it")
+        } else {
+            name
+        }
     }
 }
 

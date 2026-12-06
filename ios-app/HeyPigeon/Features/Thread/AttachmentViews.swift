@@ -1,5 +1,6 @@
 // Attachments under a message: tiles that fetch the file on tap and open
-// Quick Look (never auto-opened), with "Explain" on images and PDFs when
+// Quick Look (never auto-opened; a zip or another file Quick Look cannot
+// show goes to the default app on the Mac, the share sheet on the phone), with "Explain" on images and PDFs when
 // the on-device model is there. The insight sheet shows what the model
 // read and the one-tap actions (remind on travel day, copy the tracking
 // number). The triage hook in ThreadView uses the same pieces.
@@ -64,8 +65,14 @@ struct AttachmentChips: View {
         fetching = a.id
         defer { fetching = nil }
         do {
-            preview = try await model.engine.attachmentFile(a)
+            let file = try await model.engine.attachmentFile(a)
             error = nil
+            // A zip and the like: Quick Look would draw only its icon.
+            if ExternalFile.needsExternalApp(file) {
+                if !ExternalFile.open(file) { error = "Nothing here can open \(a.filename)." }
+            } else {
+                preview = file
+            }
         } catch { self.error = "Couldn't load \(a.filename): \(error.localizedDescription)" }
     }
 }

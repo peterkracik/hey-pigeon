@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Hey Pigeon — email, kept simple</title>
 <meta name="description" content="Hey Pigeon is a minimalist, keyboard-first Gmail client, native on Mac, iPhone and iPad. Local-first, no server for your mail. A personal project, not a product — testing purposes only.">
-<meta name="theme-color" content="#FBFBFB" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#1C1B1E" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#FFFFFF" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#16181D" media="(prefers-color-scheme: dark)">
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -41,6 +41,7 @@
   <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l7.5 3v5.700c0 4.9-3.7 8-7.5 9.3-3.8-1.3-7.5-4.4-7.5-9.300V6z"/><path d="M8.8 12l2.2 2.2 4.2-4.5"/></symbol>
   <symbol id="i-mac" viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="12" rx="2"/><path d="M9 20h6M12 16.500V20"/></symbol>
   <symbol id="i-iphone" viewBox="0 0 24 24"><rect x="7" y="2.5" width="10" height="19" rx="2.6"/><path d="M10.8 5h2.4"/></symbol>
+  <symbol id="i-xmark" viewBox="0 0 24 24"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></symbol>
   <symbol id="i-ipad" viewBox="0 0 24 24"><rect x="4.5" y="2.5" width="15" height="19" rx="2.4"/><path d="M10.5 18.800h3"/></symbol>
 </svg>
 
@@ -64,8 +65,8 @@
 
 <section class="hero" aria-labelledby="hero-title">
   <div class="wrap">
-    <img class="hero-icon" src="favicon.svg" width="84" height="84" alt="Hey Pigeon app icon">
-    <p class="eyebrow">A personal project, not a product. Testing purposes only.</p>
+    <img class="hero-icon" src="favicon.svg" width="96" height="96" alt="Hey Pigeon app icon">
+    <p class="eyebrow"><span>A personal project, not a product. Testing purposes only.</span></p>
     <h1 id="hero-title">Email, kept simple.</h1>
     <p class="lede">A minimalist, keyboard-first Gmail client I built for how I personally use email. Native on Mac, iPhone and iPad. Not trying to compete with anything, not production-ready — treat it as an experiment.</p>
     <div class="actions">
@@ -78,7 +79,7 @@
       <!-- The Mac window: macos-app/HeyPigeonMac/Features (MainToolbar,
            InboxPage, MailRow, MacStyle) on the sample inbox. -->
       <div class="mac-wrap">
-        <div class="mac" role="img" aria-label="Hey Pigeon on the Mac: a toolbar with Inbox, Remind me and Need reply, and single-line mail rows grouped on cards under Today, Last 7 days and Older.">
+        <div class="mac" role="img" aria-label="Hey Pigeon on the Mac: a toolbar with Inbox, Remind me and Need reply, and single-line ruled mail rows under Today, Last 7 days and Older, the unread ones marked with a small pink corner.">
           <div class="mac-toolbar" aria-hidden="true">
             <span class="lights"><i></i><i></i><i></i></span>
             <div class="mac-tabs glass">
@@ -94,20 +95,20 @@
             </div>
           </div>
           <div class="mac-list" aria-hidden="true">
-            <div class="mac-group">Today</div>
-            <div class="mac-card">
+            <div class="mac-group">Today<i></i>3</div>
+            <div class="m-rows">
               <div class="m-row">
                 <i class="m-dot work"></i>
                 <span class="m-from">Priya Nair <b>3</b></span>
                 <span class="m-text"><span class="m-subject">Q4 roadmap review</span><span class="m-snippet">Attaching the deck — can you look at slides 4–7 before Thursday?</span></span>
-                <span class="m-badges"><span class="m-chip suggest"><svg class="ic"><use href="#i-sparkles"/></svg>Need reply</span><svg class="ic"><use href="#i-clip"/></svg></span>
+                <span class="m-badges"><span class="mark ai"><svg class="ic"><use href="#i-sparkles"/></svg>Need reply</span><svg class="ic"><use href="#i-clip"/></svg></span>
                 <span class="m-time">10:42</span>
               </div>
               <div class="m-row">
                 <i class="m-dot personal"></i>
                 <span class="m-from">Tomáš</span>
                 <span class="m-text"><span class="m-subject">Weekend ride?</span><span class="m-snippet">Forecast looks good for Saturday morning. Usual place at 8?</span></span>
-                <span class="m-badges"><span class="m-chip suggest"><svg class="ic"><use href="#i-sparkles"/></svg>Remind · Sat 07:00</span></span>
+                <span class="m-badges"><span class="mark ai"><svg class="ic"><use href="#i-sparkles"/></svg>Remind · Sat 07:00</span></span>
                 <span class="m-time">08:36</span>
               </div>
               <div class="m-row read hover">
@@ -117,13 +118,13 @@
                 <span class="m-actions"><span><svg class="ic"><use href="#i-check"/></svg></span><span><svg class="ic"><use href="#i-envelope"/></svg></span><span><svg class="ic"><use href="#i-clock"/></svg></span><span><svg class="ic"><use href="#i-reply"/></svg></span><span><svg class="ic"><use href="#i-chevron-right"/></svg></span></span>
               </div>
             </div>
-            <div class="mac-group">Last 7 days</div>
-            <div class="mac-card">
+            <div class="mac-group">Last 7 days<i></i>4</div>
+            <div class="m-rows">
               <div class="m-row read">
                 <i class="m-dot personal"></i>
                 <span class="m-from">Lufthansa</span>
                 <span class="m-text"><span class="m-subject">Your trip to Lisbon: check-in opens</span><span class="m-snippet">Check-in for LH1172 is open. Save time at the airport.</span></span>
-                <span class="m-badges"><span class="m-chip bundle"><svg class="ic fill"><use href="#i-plane"/></svg>Lisbon trip</span><svg class="ic fill pin"><use href="#i-pin"/></svg></span>
+                <span class="m-badges"><span class="mark sky"><svg class="ic fill"><use href="#i-plane"/></svg>Lisbon trip</span><svg class="ic fill pin"><use href="#i-pin"/></svg></span>
                 <span class="m-time">Yesterday</span>
               </div>
               <div class="m-row read">
@@ -146,8 +147,8 @@
                 <span class="m-time">Mon</span>
               </div>
             </div>
-            <div class="mac-group">Older</div>
-            <div class="mac-card">
+            <div class="mac-group">Older<i></i>1</div>
+            <div class="m-rows">
               <div class="m-row read">
                 <i class="m-dot personal"></i>
                 <span class="m-from">Stripe</span>
@@ -164,7 +165,7 @@
       <!-- The iPhone: ios-app/HeyPigeon/Features/Inbox (MailListScreen,
            ThreadRowView, TriageSplitBar) and the tab bar of HeyPigeonApp. -->
       <div class="phone-wrap">
-        <div class="phone" role="img" aria-label="Hey Pigeon on iPhone: flat three-line mail rows with an unread bar on the left edge, a glass label pill and a floating tab bar with Inbox, Remind me, Need reply and Search.">
+        <div class="phone" role="img" aria-label="Hey Pigeon on iPhone: ruled three-line mail rows, the unread ones marked with a small pink corner, a glass label pill and a floating tab bar with Inbox, Remind me, Need reply and Search.">
           <div class="screen" aria-hidden="true">
             <div class="island"></div>
             <div class="statusbar"><span>9:41</span><i></i></div>
@@ -173,51 +174,57 @@
               <span class="p-title"><strong>Inbox</strong><b>2</b><span class="dots"><i></i><i></i></span><em>All</em><svg class="ic"><use href="#i-chevron-down"/></svg></span>
               <span class="p-duo glass"><svg class="ic"><use href="#i-sparkles"/></svg><svg class="ic"><use href="#i-compose"/></svg></span>
             </div>
-            <div class="p-group">Today</div>
-            <div class="p-row">
-              <div class="p-line"><span class="p-from"><i class="work">P</i>riya Nair</span><span class="p-count">3</span><span class="p-marks"></span><span class="p-time">10:42</span></div>
-              <div class="p-line"><span class="p-subject">Q4 roadmap review</span><span class="p-chip suggest"><svg class="ic"><use href="#i-sparkles"/></svg>Need reply</span><svg class="ic p-clip"><use href="#i-clip"/></svg></div>
-              <div class="p-snippet">Attaching the deck — can you look at slides 4–7 before Thursday?</div>
+            <div class="p-group">Today<i></i>3</div>
+            <div class="p-rows">
+              <div class="p-row">
+                <div class="p-line"><span class="p-from">Priya Nair</span><span class="p-count">3</span><span class="p-marks"></span><i class="p-dot work"></i><span class="p-time">10:42</span></div>
+                <div class="p-line"><span class="p-subject">Q4 roadmap review</span><span class="mark ai"><svg class="ic"><use href="#i-sparkles"/></svg>Need reply</span><svg class="ic p-clip"><use href="#i-clip"/></svg></div>
+                <div class="p-snippet">Attaching the deck — can you look at slides 4–7 before Thursday?</div>
+              </div>
+              <div class="p-row">
+                <div class="p-line"><span class="p-from">Tomáš</span><span class="p-marks"></span><i class="p-dot personal"></i><span class="p-time">08:36</span></div>
+                <div class="p-line"><span class="p-subject">Weekend ride?</span><span class="mark ai"><svg class="ic"><use href="#i-sparkles"/></svg>Remind · Sat 07:00</span></div>
+                <div class="p-snippet">Forecast looks good for Saturday morning. Usual place at 8?</div>
+              </div>
+              <div class="p-row read">
+                <div class="p-line"><span class="p-from">GitHub</span><span class="p-marks"></span><i class="p-dot work"></i><span class="p-time">06:05</span></div>
+                <div class="p-line"><span class="p-subject">[hey-pigeon] CI passed on main</span></div>
+                <div class="p-snippet">All 3 jobs succeeded.</div>
+                <div class="p-tags"><span class="p-tag">#Newsletters</span></div>
+              </div>
             </div>
-            <div class="p-row">
-              <div class="p-line"><span class="p-from"><i class="personal">T</i>omáš</span><span class="p-marks"></span><span class="p-time">08:36</span></div>
-              <div class="p-line"><span class="p-subject">Weekend ride?</span><span class="p-chip suggest"><svg class="ic"><use href="#i-sparkles"/></svg>Remind · Sat 07:00</span></div>
-              <div class="p-snippet">Forecast looks good for Saturday morning. Usual place at 8?</div>
+            <div class="p-group">Last 7 days<i></i>4</div>
+            <div class="p-rows">
+              <div class="p-row read">
+                <div class="p-line"><span class="p-from">Lufthansa</span><span class="p-marks"><svg class="ic fill"><use href="#i-pin"/></svg></span><i class="p-dot personal"></i><span class="p-time">Yesterday</span></div>
+                <div class="p-line"><span class="p-subject">Your trip to Lisbon: check-in opens</span></div>
+                <div class="p-snippet">Check-in for LH1172 is open. Save time at the airport.</div>
+                <div class="p-tags"><span class="mark sky"><svg class="ic fill"><use href="#i-plane"/></svg>Lisbon trip</span><span class="p-tag">#Travel</span></div>
+              </div>
+              <div class="p-row read">
+                <div class="p-line"><span class="p-from">Ana, Me (4)</span><span class="p-count">4</span><span class="p-marks"></span><i class="p-dot work"></i><span class="p-time">Yesterday</span></div>
+                <div class="p-line"><span class="p-subject">Contract draft v3</span><svg class="ic p-clip"><use href="#i-clip"/></svg></div>
+                <div class="p-snippet">I've accepted your changes to §4. One open point on the termination clause.</div>
+              </div>
+              <div class="p-row read">
+                <div class="p-line"><span class="p-from">Apple</span><span class="p-marks"></span><i class="p-dot personal"></i><span class="p-time">Tue</span></div>
+                <div class="p-line"><span class="p-subject">Your receipt</span></div>
+                <div class="p-snippet">Thanks for your purchase.</div>
+                <div class="p-tags"><span class="p-tag">#Invoices</span></div>
+              </div>
+              <div class="p-row read">
+                <div class="p-line"><span class="p-from">Marek Kováč</span><span class="p-count">2</span><span class="p-marks"></span><i class="p-dot work"></i><span class="p-time">Mon</span></div>
+                <div class="p-line"><span class="p-subject">Re: onboarding checklist</span></div>
+                <div class="p-snippet">Done — added the two missing steps and pinged IT.</div>
+              </div>
             </div>
-            <div class="p-row read">
-              <div class="p-line"><span class="p-from"><i class="work">G</i>itHub</span><span class="p-marks"></span><span class="p-time">06:05</span></div>
-              <div class="p-line"><span class="p-subject">[hey-pigeon] CI passed on main</span></div>
-              <div class="p-snippet">All 3 jobs succeeded.</div>
-              <div class="p-chips"><span class="p-chip">Newsletters</span></div>
-            </div>
-            <div class="p-group">Last 7 days</div>
-            <div class="p-row read">
-              <div class="p-line"><span class="p-from"><i class="personal">L</i>ufthansa</span><span class="p-marks"><svg class="ic fill"><use href="#i-pin"/></svg></span><span class="p-time">Yesterday</span></div>
-              <div class="p-line"><span class="p-subject">Your trip to Lisbon: check-in opens</span></div>
-              <div class="p-snippet">Check-in for LH1172 is open. Save time at the airport.</div>
-              <div class="p-chips"><span class="p-chip bundle"><svg class="ic fill"><use href="#i-plane"/></svg>Lisbon trip</span><span class="p-chip">Travel</span></div>
-            </div>
-            <div class="p-row read">
-              <div class="p-line"><span class="p-from"><i class="work">A</i>na, Me (4)</span><span class="p-count">4</span><span class="p-marks"></span><span class="p-time">Yesterday</span></div>
-              <div class="p-line"><span class="p-subject">Contract draft v3</span><svg class="ic p-clip"><use href="#i-clip"/></svg></div>
-              <div class="p-snippet">I've accepted your changes to §4. One open point on the termination clause.</div>
-            </div>
-            <div class="p-row read">
-              <div class="p-line"><span class="p-from"><i class="personal">A</i>pple</span><span class="p-marks"></span><span class="p-time">Tue</span></div>
-              <div class="p-line"><span class="p-subject">Your receipt</span></div>
-              <div class="p-snippet">Thanks for your purchase.</div>
-              <div class="p-chips"><span class="p-chip">Invoices</span></div>
-            </div>
-            <div class="p-row read">
-              <div class="p-line"><span class="p-from"><i class="work">M</i>arek Kováč</span><span class="p-count">2</span><span class="p-marks"></span><span class="p-time">Mon</span></div>
-              <div class="p-line"><span class="p-subject">Re: onboarding checklist</span></div>
-              <div class="p-snippet">Done — added the two missing steps and pinged IT.</div>
-            </div>
-            <div class="p-group">Older</div>
-            <div class="p-row read">
-              <div class="p-line"><span class="p-from"><i class="personal">S</i>tripe</span><span class="p-marks"></span><span class="p-time">Nov 11</span></div>
-              <div class="p-line"><span class="p-subject">Invoice INV-0042 paid</span></div>
-              <div class="p-snippet">Your invoice for October was paid.</div>
+            <div class="p-group">Older<i></i>1</div>
+            <div class="p-rows">
+              <div class="p-row read">
+                <div class="p-line"><span class="p-from">Stripe</span><span class="p-marks"></span><i class="p-dot personal"></i><span class="p-time">Nov 11</span></div>
+                <div class="p-line"><span class="p-subject">Invoice INV-0042 paid</span></div>
+                <div class="p-snippet">Your invoice for October was paid.</div>
+              </div>
             </div>
             <div class="p-bottom">
               <div class="p-labels glass"><span class="on">Inbox <b>2</b></span><span>Invoices</span><span>Travel</span><span>Newsletters</span></div>
@@ -251,7 +258,7 @@
         <h3>Swipe, and it&rsquo;s done.</h3>
         <p>A long swipe right on iPhone marks an email done: the row slides out and an Undo toast takes its place. No confirmation dialogs. Each direction has two tiers, and you choose what sits on them.</p>
         <div class="art">
-          <div class="swipe" role="img" aria-label="An inbox row swiped to the right, revealing a pink Mark done panel with a checkmark.">
+          <div class="swipe" role="img" aria-label="An inbox row swiped to the right over an ink Mark done panel with a checkmark, its subject struck through.">
             <div class="p-row" aria-hidden="true">
               <div class="p-line"><span class="p-from">Priya Nair</span><span class="p-count">3</span><span class="p-marks"></span><span class="p-time">10:42</span></div>
               <div class="p-line"><span class="p-subject">Q4 roadmap review</span><svg class="ic p-clip"><use href="#i-clip"/></svg></div>
@@ -261,8 +268,8 @@
               <div class="panel"><svg class="ic"><use href="#i-check"/></svg>Mark done</div>
               <div class="p-row">
                 <div class="p-line"><span class="p-from">Tomáš</span><span class="p-marks"></span><span class="p-time">08:36</span></div>
-                <div class="p-line"><span class="p-subject">Weekend ride?</span></div>
-                <div class="p-snippet">Forecast looks good for Saturday morning. Usual place at 8?</div>
+                <div class="p-line"><span class="p-subject struck">Weekend ride?</span></div>
+                <div class="p-snippet struck">Forecast looks good for Saturday morning. Usual place at 8?</div>
               </div>
             </div>
             <div class="p-row read" aria-hidden="true">
@@ -278,11 +285,11 @@
         <h3>Remind me.</h3>
         <p>Send an email away until later today, tomorrow or next week, or only if nobody replies. Reminders sync between your devices through a hidden folder in your own Google Drive.</p>
         <div class="art">
-          <div class="sheet" role="img" aria-label="The Remind me sheet: a switch for Only if nobody replies, then Later today, Tomorrow, This weekend, Next week, In a month and Pick date.">
+          <div class="sheet" role="img" aria-label="The Remind me sheet for Weekend ride?: a switch for Only if nobody replies, then Later today, Tomorrow, This weekend, Next week, In a month and Pick date, each with its time.">
             <div class="grabber" aria-hidden="true"></div>
-            <div class="title" aria-hidden="true">Remind me</div>
-            <ul aria-hidden="true"><li><span>Only if nobody replies</span><span class="toggle"></span></li></ul>
+            <div class="sheet-head" aria-hidden="true"><span><b>Remind me</b><small>Weekend ride?</small></span><i><svg class="ic"><use href="#i-xmark"/></svg></i></div>
             <ul aria-hidden="true">
+              <li><span>Only if nobody replies<small>Clears itself as soon as someone else writes in the thread.</small></span><span class="toggle"></span></li>
               <li><span>Later today</span><span>18:00</span></li>
               <li><span>Tomorrow</span><span>Tomorrow 09:00</span></li>
               <li><span>This weekend</span><span>Sat 09:00</span></li>
@@ -404,13 +411,13 @@
         <svg class="ic glyph" aria-hidden="true"><use href="#i-iphone"/></svg>
         <h3>iPhone</h3>
         <p>iOS 27. The same inbox as gestures: two-tier swipes, a floating tab bar, widgets and Siri.</p>
-        <span class="status">TestFlight, no public link yet</span>
+        <span class="status"><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg>TestFlight, no public link yet</span>
       </article>
       <article class="platform">
         <svg class="ic glyph" aria-hidden="true"><use href="#i-ipad"/></svg>
         <h3>iPad</h3>
         <p>iPadOS 27. Folders, list and thread side by side, with the keyboard map on a hardware keyboard.</p>
-        <span class="status">TestFlight, no public link yet</span>
+        <span class="status"><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg>TestFlight, no public link yet</span>
       </article>
     </div>
   </div>
@@ -418,7 +425,7 @@
 
 <section class="closing" aria-labelledby="closing-title">
   <div class="wrap">
-    <img class="hero-icon" src="favicon.svg" width="64" height="64" alt="">
+    <img class="closing-bird" src="pigeon.svg" width="710" height="594" alt="">
     <h2 id="closing-title">One bird carrying your mail.</h2>
     <p>Open source under the MIT license, on <a class="more" href="https://github.com/peterkracik/hey-pigeon">GitHub</a></p>
   </div>

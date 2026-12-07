@@ -119,7 +119,10 @@ is what ships: follow it, and correct the doc in the same change.
   (`MacTheme`, `MacLayout`, `IconButton`, `Hairline`, `KeyCap`,
   `InkCircleButtonStyle`, `MacEmptyState`, `macPanel`).
 - `site/` — heypigeon.app: static HTML and one `styles.css` with its own
-  copy of the tokens (Inter, the navy scale, pink tag for the eyebrow).
+  copy of Theme's tokens (the system font and its mono, no web font),
+  mocks of the Mac window and the phone drawn in the paper look, the
+  highlighter on the eyebrow, and the app icon's night with its bird
+  (`docs/brand`) closing the page.
 - History, for reference only: `desktop-app/src/` is the first (Tauri +
   Svelte) client, no longer built — its `src/styles/*.css` are where the
   tokens came from and its look is what the Mac window follows.

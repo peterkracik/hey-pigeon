@@ -456,6 +456,18 @@ final class RustEngine: MailEngine {
             items: items.map { ThreadSummaryItem(from: $0.from, snippet: $0.snippet) }
         )
     }
+    func digestSummary(events: [Digest.Event], today: String) async throws -> String? {
+        let ffi: [DigestEvent] = events.compactMap { event -> DigestEvent? in
+            switch event.kind {
+            case .needReply: DigestEvent(threadId: event.threadId, kind: .needsReply)
+            case .important: DigestEvent(threadId: event.threadId, kind: .important)
+            case .reminder: DigestEvent(threadId: event.threadId, kind: .reminder)
+            // Routine mail is counted, never read.
+            case .other: nil
+            }
+        }
+        return try await engine.digestSummary(events: ffi, today: today)
+    }
     func aiSummarizeGroup(items: [(from: String, subject: String, snippet: String)]) async throws -> String {
         try await engine.aiSummarizeGroup(
             providerId: provider,

@@ -2,7 +2,14 @@
 // notification at a time the user picked — every hour up to once a week —
 // that says what is new since the last one: important mail, mail that
 // needs a reply, reminders that came due, the rest. Composed here from the
-// rows the store already serves; no model and no server takes part.
+// rows the store already serves; no server takes part.
+//
+// What it says is a few sentences about the mail that matters, written by
+// one of the app's own models through the core (`MailEngine.digestSummary`:
+// the core picks who answers and what the model is shown), then how much
+// routine mail there is. Without a model, with "Summarize with AI" off, or
+// when the model fails or is slow, it is the counts and the first senders
+// and subjects: the digest never waits for a model (`Digest.body`).
 //
 // iOS never promises to run the app at a given minute, so the digest is
 // not posted when its time comes: it waits as a scheduled notification for
@@ -132,6 +139,11 @@ struct DigestState: Codable, Equatable, Sendable {
     /// Threads whose banner "Digest instead of banners" held back. One
     /// that turns out important before the slot gets its banner after all.
     var held: [String] = []
+    /// The written summary and what it was written about
+    /// (`Digest.summaryKey`): the same threads are not summarized twice.
+    /// A key with no summary is a model that failed on exactly these.
+    var summary: String?
+    var summaryKey: String?
 }
 
 /// The digest that waits for its slot, as the system is given it.
@@ -141,12 +153,17 @@ struct DigestNotification: Equatable, Sendable {
     let body: String
     /// The threads it counts, in the order the sheet lists them.
     let threadIds: [String]
+    /// The model's sentences, when the body leads with them: the sheet
+    /// shows them again over its threads.
+    var summary: String? = nil
 }
 
-/// The Digest sheet a tap on the notification opens: exactly its threads.
+/// The Digest sheet a tap on the notification opens: exactly its threads,
+/// under the summary the notification carried.
 struct DigestPresentation: Identifiable, Equatable {
     let id = UUID()
     let threadIds: [String]
+    var summary: String? = nil
 }
 
 enum Digest {
@@ -155,6 +172,8 @@ enum Digest {
     /// The sheet, when none of the digest's threads exists any more.
     static let emptyTitle = "Nothing left of this digest"
     static let emptyDetail = "Its mail has been deleted since."
+    /// The sheet's title over the model's sentences.
+    static let summaryTitle = "Summary"
 
     /// What a thread is in a digest. Each thread is one of these, once.
     enum Kind: String, CaseIterable, Sendable {
@@ -262,15 +281,96 @@ enum Digest {
     /// The most threads a notification carries for its sheet.
     static let threadLimit = 100
 
+    // MARK: The written summary (R17–R23)
+
+    /// One thread the model writes a sentence about.
+    struct Event: Equatable, Sendable {
+        let threadId: String
+        /// Never `.other`: routine mail is counted, not read.
+        let kind: Kind
+    }
+
+    /// How many threads a summary is written about and how much of each
+    /// one's newest message the model reads. The core enforces both
+    /// (crates/ffi/src/digest.rs: `DIGEST_MAX_EVENTS`, `DIGEST_BODY_CHARS`);
+    /// they are repeated here for the cache key and the privacy copy.
+    static let summarizedThreads = 5
+    static let summarizedChars = 800
+    /// The longest summary a notification shows; the core cuts at the end
+    /// of a sentence, this is the last line of defence.
+    static let summaryLimit = 320
+
+    /// The rows a summary is about, most pressing first: who waits for an
+    /// answer, what is important, which reminder came due.
+    private static func eventRows(_ sections: [Section]) -> [(kind: Kind, row: ThreadRow)] {
+        let order: [Kind] = [.needReply, .important, .reminder]
+        let all = order.flatMap { kind in
+            (sections.first { $0.kind == kind }?.rows ?? []).map { (kind: kind, row: $0) }
+        }
+        return Array(all.prefix(summarizedThreads))
+    }
+
+    /// What the model is asked about. Empty when the digest holds only
+    /// routine mail: then there is nothing to write and nothing is sent.
+    static func events(_ sections: [Section]) -> [Event] {
+        eventRows(sections).map { Event(threadId: $0.row.id, kind: $0.kind) }
+    }
+
+    /// What a summary was written about: its threads, what each is and how
+    /// many messages it had. The same key, the same summary; a new message
+    /// in one of them, or another thread, and it is written again. nil
+    /// when there is nothing to summarize.
+    static func summaryKey(_ sections: [Section]) -> String? {
+        let rows = eventRows(sections)
+        guard !rows.isEmpty else { return nil }
+        return rows.map { "\($0.kind.rawValue):\($0.row.id):\($0.row.messageCount)" }.joined(separator: "|")
+    }
+
+    /// The model's answer as plain text on one line, cut to
+    /// `summaryLimit`; nil when nothing is left. The core has already
+    /// cleaned it; this holds for whatever engine answers.
+    static func plain(_ summary: String?) -> String? {
+        guard let summary else { return nil }
+        let line = summary.split(whereSeparator: { $0.isWhitespace || $0.isNewline }).joined(separator: " ")
+        return line.isEmpty ? nil : String(line.prefix(summaryLimit))
+    }
+
+    /// "14 other emails." after a summary: the routine mail, and whatever
+    /// matters beyond the threads the summary is about. nil with none.
+    static func trailer(_ sections: [Section]) -> String? {
+        let total = sections.reduce(0) { $0 + $1.rows.count }
+        let rest = total - events(sections).count
+        guard rest > 0 else { return nil }
+        return rest == 1 ? "1 other email." : "\(rest) other emails."
+    }
+
+    /// The notification's text. With a summary: its sentences, then the
+    /// trailing count. Without one — no model, the switch off, a model
+    /// that failed or was not done in time — the counts and the first
+    /// threads, as a digest has always read.
+    static func body(_ sections: [Section], summary: String?) -> String {
+        guard let summary = plain(summary) else {
+            return ([self.summary(sections)] + lines(sections)).joined(separator: "\n")
+        }
+        return [summary, trailer(sections)].compactMap { $0 }.joined(separator: " ")
+    }
+
+    /// Today as the model is told it ("Saturday, 12 December 2026"), in
+    /// the device's calendar and time zone: the core knows neither.
+    static func today(_ date: Date) -> String {
+        date.formatted(.dateTime.weekday(.wide).day().month(.wide).year())
+    }
+
     /// The notification for these groups at `slot`; nil when there is
     /// nothing to say (nothing new, no notification).
-    static func notification(_ sections: [Section], at slot: Date) -> DigestNotification? {
+    static func notification(_ sections: [Section], at slot: Date, summary: String? = nil) -> DigestNotification? {
         guard !sections.isEmpty else { return nil }
         return DigestNotification(
             fireAt: slot,
             title: title,
-            body: ([summary(sections)] + lines(sections)).joined(separator: "\n"),
-            threadIds: Array(sections.flatMap(\.rows).map(\.id).prefix(threadLimit))
+            body: body(sections, summary: summary),
+            threadIds: Array(sections.flatMap(\.rows).map(\.id).prefix(threadLimit)),
+            summary: plain(summary)
         )
     }
 
@@ -327,8 +427,10 @@ enum DigestScheduler {
     /// The request's identifier. One for every digest: the next one takes
     /// the previous one's place instead of stacking under it.
     static let identifier = "digest"
-    /// `userInfo`: the ids of the threads the digest counts.
+    /// `userInfo`: the ids of the threads the digest counts, and the
+    /// model's sentences when it has them.
     static let threadIdsKey = "digestThreadIds"
+    static let summaryKey = "digestSummary"
 
     /// Put `digest` in place of whatever is pending, or take the pending
     /// one back (nil: nothing new, or the digest is off).
@@ -351,7 +453,9 @@ enum DigestScheduler {
         content.body = digest.body
         content.sound = .default
         content.threadIdentifier = identifier
-        content.userInfo = [threadIdsKey: digest.threadIds]
+        var userInfo: [String: Any] = [threadIdsKey: digest.threadIds]
+        if let summary = digest.summary { userInfo[summaryKey] = summary }
+        content.userInfo = userInfo
         // Seconds-precise, as the reminders are (ReminderScheduler): a
         // calendar trigger rounded to the minute can land in the past.
         let trigger = UNTimeIntervalNotificationTrigger(timeInterval: max(1, digest.fireAt.timeIntervalSinceNow), repeats: false)

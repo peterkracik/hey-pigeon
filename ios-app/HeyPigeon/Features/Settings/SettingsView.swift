@@ -1251,6 +1251,10 @@ private struct NotificationsSection: View {
     /// The Mac's new-mail banners come from its own periodic sync, not a
     /// relay: one local switch, on by default (HeyPigeonMacApp reads it).
     @AppStorage("newMailNotifications") private var newMailNotifications = true
+    /// One of the app's own models is there to write the digest's summary
+    /// (the test "Suggest for new mail" shows by: Settings › AI). Read
+    /// when the section appears, not in its body.
+    @State private var hasOwnModel = false
 
     /// Whether new mail has a row here: the Mac always has its local
     /// switch, the phone's is the relay's, and a build without the relay
@@ -1300,10 +1304,16 @@ private struct NotificationsSection: View {
         } header: {
             SectionTitle("Notifications")
         } footer: {
-            Text(Self.footerText(explainsNewMail: Self.explainsNewMail(canEnablePush: push.canEnable))).settingsFooter()
+            Text(Self.footerText(explainsNewMail: Self.explainsNewMail(canEnablePush: push.canEnable),
+                                 summarized: Self.summarizes(schedule: model.digestSchedule, summarize: model.digestSummarize,
+                                                             hasOwnModel: hasOwnModel)))
+                .settingsFooter()
         }
         .menuCard()
-        .onAppear { push.refreshStatus() }
+        .onAppear {
+            push.refreshStatus()
+            hasOwnModel = model.engine.aiProviders().contains { $0.available }
+        }
     }
 
     /// Digest: how often, at which hours or on which day and time, and
@@ -1350,6 +1360,16 @@ private struct NotificationsSection: View {
                 set: { model.digestSchedule.minuteOfDay = Self.minuteOfDay($0) }
             ), displayedComponents: .hourAndMinute)
         }
+        if schedule.isOn, hasOwnModel {
+            Toggle(isOn: $model.digestSummarize) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Summarize with AI")
+                    Text("A few sentences about the mail that matters — who needs what, by when — instead of counts.")
+                        .font(Theme.secondary).foregroundStyle(Theme.textTertiary)
+                }
+            }
+            .tint(Theme.switchOn)
+        }
         if schedule.isOn {
             Toggle(isOn: $model.digestQuiet) {
                 VStack(alignment: .leading, spacing: 2) {
@@ -1372,14 +1392,29 @@ private struct NotificationsSection: View {
         return (parts.hour ?? 8) * 60 + (parts.minute ?? 0)
     }
 
+    /// Whether a model reads mail for the digest on this device: the
+    /// digest and its switch are on and one of the app's models is there.
+    static func summarizes(schedule: DigestSchedule, summarize: Bool, hasOwnModel: Bool) -> Bool {
+        schedule.isOn && summarize && hasOwnModel
+    }
+
     /// Privacy copy, and the timing said as it is: the digest is a local
     /// notification scheduled ahead and rewritten after each sync; the
     /// system, not the app, decides when the app runs in the background.
-    static let digestFooter = "The digest is put together on this \(Device.name) from mail already here: no mail leaves it for the digest and no AI writes it. When it arrives is a setting like the others and syncs to your other devices. It arrives at the time you chose and says what the app had synced by then; while the app is closed that can be a little behind. With nothing new there is no digest. Tap it to see its mail."
+    /// Who reads what must stay literally true (CLAUDE.md): with the
+    /// summary on, the mail that matters is read by one of Apple's models
+    /// — the core's rule, crates/ffi/src/digest.rs — and never otherwise.
+    static func digestFooter(summarized: Bool) -> String {
+        let who = summarized
+            ? "Summarize with AI: the mail that matters in a digest (up to \(Digest.summarizedThreads) threads: sender, subject and up to \(Digest.summarizedChars) characters of the newest message; for a reminder the preview line) is read by Apple Intelligence — on this \(Device.name) or in Apple's cloud, never ChatGPT, Claude or Gemini — to write its sentences. Other mail is only counted. When the model is not there or not done in time, the digest shows counts instead."
+            : "No AI writes it."
+        return "The digest is put together on this \(Device.name) from mail already here; nothing goes to a server of ours for it. \(who) When it arrives is a setting like the others and syncs to your other devices. It arrives at the time you chose and says what the app had synced by then; while the app is closed that can be a little behind. With nothing new there is no digest. Tap it to see its mail."
+    }
 
     /// The new-mail paragraph where new mail has a row, then the digest's.
-    static func footerText(explainsNewMail: Bool) -> String {
-        explainsNewMail ? footer + "\n\n" + digestFooter : digestFooter
+    static func footerText(explainsNewMail: Bool, summarized: Bool) -> String {
+        let digest = digestFooter(summarized: summarized)
+        return explainsNewMail ? footer + "\n\n" + digest : digest
     }
 
     static let footer: String = {

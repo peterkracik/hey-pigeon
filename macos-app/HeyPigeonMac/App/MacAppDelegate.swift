@@ -79,13 +79,14 @@ final class MacAppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationC
         // A digest carries its threads instead of one
         // (docs/specs/notification-digest.md R15).
         let digest = userInfo[DigestScheduler.threadIdsKey] as? [String]
+        let digestSummary = userInfo[DigestScheduler.summaryKey] as? String
         let action = response.actionIdentifier
         completionHandler()
         if let digest {
             guard action == UNNotificationDefaultActionIdentifier else { return }
             Task { @MainActor in
                 NSApp.activate()
-                AppModel.current?.openDigest(threadIds: digest)
+                AppModel.current?.openDigest(threadIds: digest, summary: digestSummary)
             }
             return
         }

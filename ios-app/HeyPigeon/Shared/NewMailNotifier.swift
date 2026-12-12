@@ -34,6 +34,10 @@ enum NewMailNotifier {
     /// Less than this left of the budget is not worth starting a triage
     /// round in (`handle`, the digest's quiet mode).
     private static let minimumSortTime: Duration = .seconds(3)
+    /// The digest's summary is started in a push only with this much left
+    /// after the margin the completion handler keeps.
+    private static let minimumSummaryTime: Duration = .seconds(5)
+    private static let summaryMargin: Duration = .seconds(2)
 
     /// What a push-driven fetch reports back: UIKit's own result on iOS;
     /// the Mac's delegate has no completion handler, so the same three
@@ -86,8 +90,13 @@ enum NewMailNotifier {
         }
         model.reloadAccounts()
         model.reload()
-        // The pending digest says what this sync brought.
-        await model.refreshDigest()
+        // The pending digest says what this sync brought. Its summary is
+        // only written here when the budget has room for it (R21): without,
+        // the digest keeps the summary it has or its counts, and a sync
+        // with more time writes it.
+        let room = budget - started.duration(to: .now) - summaryMargin
+        await model.refreshDigest(summaryTime: room > minimumSummaryTime ? room : nil)
+        await model.digestSummaryTask?.value
         await refreshBadge(model)
         return changed || !fresh.isEmpty ? .newData : .noData
     }
@@ -264,9 +273,11 @@ enum NewMailNotifier {
         #endif
     }
 
-    private struct Timeout: Error {}
+    /// `withTimeout`'s time ran out.
+    struct Timeout: Error {}
 
-    private static func withTimeout<T: Sendable>(
+    /// `work`, or `Timeout` when it takes longer than `limit`.
+    static func withTimeout<T: Sendable>(
         _ limit: Duration,
         _ work: @escaping @MainActor () async throws -> T
     ) async throws -> T {

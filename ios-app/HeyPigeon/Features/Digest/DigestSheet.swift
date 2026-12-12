@@ -4,6 +4,9 @@
 // the Mac; a tap on the notification opens it (`AppModel.openDigest`) and
 // a row opens its thread. The rows are the store's as they are now — the
 // model reads them when the sheet opens and again when the store changes.
+// Over them stands the summary the notification led with, when a model
+// wrote one: the model's words, shown as plain text and nothing more —
+// never parsed as markup, never a link (`Text(verbatim:)`).
 //
 // The look is the menu sheets' (docs/specs/marker-look.md), laid out as
 // Recent Opens is: the phone and the iPad draw a grouped list
@@ -41,6 +44,14 @@ struct DigestSheet: View {
                 SheetHeader(title: Digest.title, subtitle: subtitle(sections)) { dismiss() }
             }
             .menuCard()
+            if let summary = model.digestSheet?.summary {
+                Section {
+                    summaryText(summary)
+                } header: {
+                    SectionTitle(Digest.summaryTitle, systemImage: "sparkles")
+                }
+                .menuCard()
+            }
             ForEach(sections) { section in
                 Section {
                     ForEach(section.rows) { row in
@@ -74,9 +85,18 @@ struct DigestSheet: View {
                         .padding(.top, 10)
                         .padding(.horizontal, Self.inset)
                 }
+                if let summary = model.digestSheet?.summary {
+                    SectionTitle(Digest.summaryTitle, systemImage: "sparkles")
+                        .padding(.top, 12)
+                        .padding(.bottom, 4)
+                        .padding(.horizontal, Self.inset)
+                    summaryText(summary)
+                        .padding(.vertical, 6)
+                        .padding(.horizontal, Self.inset)
+                }
                 ForEach(sections) { section in
                     SectionTitle(section.kind.title)
-                        .padding(.top, section.id == sections.first?.id ? 12 : 24)
+                        .padding(.top, section.id == sections.first?.id && model.digestSheet?.summary == nil ? 12 : 24)
                         .padding(.bottom, 4)
                         .padding(.horizontal, Self.inset)
                     ForEach(section.rows) { row in
@@ -117,6 +137,15 @@ struct DigestSheet: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .combine)
         }
+    }
+
+    /// The model's sentences. Verbatim: what a model wrote about mail is
+    /// text to read, not markup to render and not a link to follow.
+    private func summaryText(_ summary: String) -> some View {
+        Text(verbatim: summary)
+            .font(Theme.text(.row)).lineSpacing(4).foregroundStyle(Theme.textPrimary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .textSelection(.enabled)
     }
 
     private func row(_ row: ThreadRow) -> some View {

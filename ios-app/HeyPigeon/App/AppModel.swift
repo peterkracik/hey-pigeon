@@ -498,6 +498,9 @@ final class AppModel {
         /// (unset = off). docs/specs/notification-digest.md.
         static let digestSchedule = "digest.schedule"
         static let digestQuiet = "digest.quiet"
+        /// "Summarize with AI" (the core reads it too:
+        /// crates/ffi/src/digest.rs, unset = on).
+        static let digestSummarize = "digest.summarize"
     }
 
     /// The user's order of the triage labels, by id. The core lists them
@@ -779,6 +782,25 @@ final class AppModel {
     var digestQuiet = false {
         didSet { savePref(PrefName.digestQuiet, digestQuiet) }
     }
+    /// "Summarize with AI": the digest leads with a few sentences one of
+    /// the app's own models writes about the mail that matters, instead
+    /// of counts (R17). Synced, on unless turned off; without a model it
+    /// changes nothing.
+    var digestSummarize = true {
+        didSet {
+            savePref(PrefName.digestSummarize, digestSummarize)
+            guard digestSummarize != oldValue else { return }
+            digestRefresh = Task { [weak self] in await self?.refreshDigest() }
+        }
+    }
+    /// The summary being written, if one is: `refreshDigest` never waits
+    /// for it. The push handler does, inside its budget, and the tests.
+    @ObservationIgnored private(set) var digestSummaryTask: Task<Void, Never>?
+    /// A refresh found other threads while a summary was being written:
+    /// the digest is refreshed once more when that one is done.
+    @ObservationIgnored private var digestSummaryStale = false
+    /// How long a summary may take where nothing else waits for it.
+    static let digestSummaryTime: Duration = .seconds(30)
     /// The Digest sheet, open on the threads of the notification tapped.
     var digestSheet: DigestPresentation?
     /// Its groups: read when the sheet opens and again when the store
@@ -821,7 +843,14 @@ final class AppModel {
     /// is (R7). After every sync, when the schedule changes and when the
     /// app goes to the background. With the digest off it does nothing
     /// but forget what an earlier schedule left.
-    func refreshDigest(now: Date = Date()) async {
+    ///
+    /// The digest is scheduled at once with the summary it already has
+    /// for these threads, or with its counts; a summary that has to be
+    /// written is written after that, in `digestSummaryTask`, and the
+    /// digest rewritten when it is there (R20). `summaryTime`: how long
+    /// the model may take; nil writes none now (a push with no budget
+    /// left).
+    func refreshDigest(now: Date = Date(), summaryTime: Duration? = AppModel.digestSummaryTime) async {
         guard digestSchedule.isOn || digestState != nil else { return }
         guard digestSchedule.isOn else {
             digestState = nil
@@ -841,12 +870,69 @@ final class AppModel {
         let sections = Digest.sections(unread: unread.filter { focusAllows($0) },
                                        reminders: scheduledAcrossAccounts.filter { focusAllows($0) }, state: state)
         state.covered = now
+        // The summary written for exactly these threads, if there is one;
+        // with the switch off, or nothing that matters, none is kept.
+        let key = digestSummarize ? Digest.summaryKey(sections) : nil
+        let written = key != nil && state.summaryKey == key
+        if key == nil {
+            state.summary = nil
+            state.summaryKey = nil
+        }
         digestState = state
         // In front the list is live, as for every new-mail banner.
         if !AppLifecycle.isActive {
             for row in release.announce where focusAllows(row) { await NewMailNotifier.post(row) }
         }
-        await deliverDigest(Digest.notification(sections, at: next))
+        await deliverDigest(Digest.notification(sections, at: next, summary: written ? state.summary : nil))
+        guard let key, !written, let summaryTime else { return }
+        guard digestSummaryTask == nil else {
+            digestSummaryStale = true
+            return
+        }
+        digestSummaryTask = Task { [weak self] in
+            await self?.writeDigestSummary(sections, key: key, slot: next, time: summaryTime)
+        }
+    }
+
+    /// Ask the core for the summary of these groups and put it into the
+    /// pending digest. The core decides who answers (only the app's own
+    /// models, never a keyed provider) and what the model reads; nil back
+    /// means nobody is there to write one. A model that fails is not
+    /// asked about the same threads again; one that ran out of time, or
+    /// was cut off with the app, is asked at the next sync.
+    private func writeDigestSummary(_ sections: [Digest.Section], key: String, slot: Date, time: Duration) async {
+        // The phone may be on its way to the background: a moment's grace.
+        let grace = BackgroundGrace("Digest summary")
+        defer { grace.end() }
+        let engine = engine
+        let events = Digest.events(sections)
+        let today = Digest.today(Date())
+        var summary: String?
+        var tryAgain = false
+        do {
+            let answer = try await NewMailNotifier.withTimeout(time) {
+                try await engine.digestSummary(events: events, today: today)
+            }
+            summary = Digest.plain(answer)
+        } catch {
+            tryAgain = error is NewMailNotifier.Timeout || error is CancellationError || Task.isCancelled
+        }
+        digestSummaryTask = nil
+        let stale = digestSummaryStale
+        digestSummaryStale = false
+        // The answer belongs to the digest it was asked for: the same
+        // slot, the switch still on.
+        if !tryAgain, digestSummarize, var state = digestState, state.slot == slot {
+            state.summary = summary
+            state.summaryKey = key
+            digestState = state
+            if !stale, let summary {
+                await deliverDigest(Digest.notification(sections, at: slot, summary: summary))
+            }
+        }
+        // The threads moved while this was written: the digest as it is
+        // now, which starts its own summary if it needs one.
+        if stale { await refreshDigest() }
     }
 
     /// Whether routine banners wait for the digest right now (R9).
@@ -872,7 +958,7 @@ final class AppModel {
     /// A digest notification was tapped: its threads, in a sheet (R15).
     /// Whatever else is up closes first: one root cannot present a sheet
     /// over another's.
-    func openDigest(threadIds: [String]) {
+    func openDigest(threadIds: [String], summary: String? = nil) {
         showSidebar = false
         showSettings = false
         showBundles = false
@@ -880,7 +966,8 @@ final class AppModel {
         headersSheet = nil
         digestLoaded = false
         digestSections = []
-        digestSheet = DigestPresentation(threadIds: threadIds)
+        // Plain text, whatever the notification carried.
+        digestSheet = DigestPresentation(threadIds: threadIds, summary: Digest.plain(summary))
     }
 
     /// Read the open sheet's threads from the store, off the main actor:
@@ -1007,6 +1094,7 @@ final class AppModel {
         if let v = prefs[PrefName.blockedSenders] as? [String] { blockedSenders = v }
         if let v = prefs[PrefName.digestSchedule] as? [String: Any] { digestSchedule = DigestSchedule(pref: v) }
         if let v = prefs[PrefName.digestQuiet] as? Bool { digestQuiet = v }
+        if let v = prefs[PrefName.digestSummarize] as? Bool { digestSummarize = v }
         adoptingPrefs = false
     }
 

@@ -1,6 +1,7 @@
 // The notification digest (docs/specs/notification-digest.md): the slots
 // of a schedule, what a digest counts and says, how its watermark moves,
-// which banners "Digest instead of banners" lets through — pure functions
+// which banners "Digest instead of banners" lets through, what a model is
+// asked to summarize and when its answer is used — pure functions
 // first, then the model over the mock engine with the system's
 // notification centre swapped for a recorder.
 
@@ -170,6 +171,76 @@ struct DigestTests {
         #expect(sections.map { $0.rows.map(\.id) } == [["flagged"], ["due"], ["snoozed"]])
     }
 
+    // MARK: R17–R23 — the written summary
+
+    @Test func eventsAreTheMailThatMattersCapped() {
+        let t = date(1, 9)
+        func rows(_ n: Int, _ prefix: String, priority: TriageLevel? = nil, suggestion: MailSuggestion? = nil) -> [ThreadRow] {
+            (0..<n).map { digestRow("\(prefix)\($0)", at: t.addingTimeInterval(-Double($0)), priority: priority, suggestion: suggestion) }
+        }
+        let due = [digestRow("r0", at: t, read: true, scheduledAt: t), digestRow("r1", at: t, read: true, scheduledAt: t.addingTimeInterval(1))]
+        let sections = Digest.sections(new: rows(3, "i", priority: .high) + rows(3, "n", suggestion: .needsReply) + rows(4, "o"), due: due)
+        // Who waits for an answer, then what is important; five at most,
+        // so the reminders fall off here. Routine mail is never sent.
+        let events = Digest.events(sections)
+        #expect(events.map(\.threadId) == ["n0", "n1", "n2", "i0", "i1"])
+        #expect(events.map(\.kind) == [.needReply, .needReply, .needReply, .important, .important])
+        #expect(events.count == Digest.summarizedThreads)
+        // The rest is the trailing count: 12 threads, 5 written about.
+        #expect(Digest.trailer(sections) == "7 other emails.")
+
+        let few = Digest.sections(new: rows(1, "i", priority: .high), due: [due[0]])
+        #expect(Digest.events(few) == [Digest.Event(threadId: "i0", kind: .important), Digest.Event(threadId: "r0", kind: .reminder)])
+        #expect(Digest.trailer(few) == nil)
+        // Only routine mail: nothing to write about, nothing sent.
+        let routine = Digest.sections(new: rows(4, "o"), due: [])
+        #expect(Digest.events(routine).isEmpty && Digest.summaryKey(routine) == nil)
+    }
+
+    @Test func summaryKeyFollowsTheThreadsItIsAbout() throws {
+        let t = date(1, 9)
+        let high = digestRow("a", at: t, priority: .high)
+        let key = try #require(Digest.summaryKey(Digest.sections(new: [high], due: [])))
+        // More routine mail changes the count, not the summary.
+        #expect(Digest.summaryKey(Digest.sections(new: [high, digestRow("o", at: t)], due: [])) == key)
+        // Another thread that matters, the same thread as something else,
+        // or a new message in it: written again.
+        #expect(Digest.summaryKey(Digest.sections(new: [high, digestRow("b", at: t, priority: .high)], due: [])) != key)
+        #expect(Digest.summaryKey(Digest.sections(new: [digestRow("a", at: t, suggestion: .needsReply)], due: [])) != key)
+        let grown = ThreadRow(id: "a", accountId: high.accountId, subject: high.subject, snippet: high.snippet,
+                              lastMessageAt: t, isRead: false, isArchived: false, messageCount: 2, fromSummary: high.fromSummary,
+                              lastFromAddress: high.lastFromAddress, scheduledAt: nil, isFollowUp: false, needsReply: false,
+                              isStarred: false, hasAttachment: false, priority: .high, triageLabelIds: [], labels: ["INBOX"])
+        #expect(Digest.summaryKey(Digest.sections(new: [grown], due: [])) != key)
+    }
+
+    @Test func bodyLeadsWithTheSummaryOrFallsBack() throws {
+        let t = date(1, 9)
+        let sections = Digest.sections(new: [digestRow("a", from: "Ana", subject: "Contract", at: t, priority: .high),
+                                             digestRow("o1", from: "Shop", subject: "Receipt", at: t.addingTimeInterval(-1)),
+                                             digestRow("o2", from: "News", subject: "Weekly", at: t.addingTimeInterval(-2))], due: [])
+        let counts = "1 important, 2 other\nAna: Contract\nShop: Receipt\nNews: Weekly"
+        // No model, the switch off, a failure, not done in time: the counts.
+        #expect(Digest.body(sections, summary: nil) == counts)
+        #expect(Digest.body(sections, summary: " \n ") == counts)
+        #expect(Digest.notification(sections, at: t)?.summary == nil)
+
+        let written = "Ana needs your sign-off on the contract\nby Friday."
+        #expect(Digest.body(sections, summary: written) == "Ana needs your sign-off on the contract by Friday. 2 other emails.")
+        let note = try #require(Digest.notification(sections, at: t, summary: written))
+        #expect(note.summary == "Ana needs your sign-off on the contract by Friday.")
+        #expect(note.threadIds == ["a", "o1", "o2"])
+        // Nothing but what the summary is about: no trailer.
+        #expect(Digest.body(Digest.sections(new: [sections[0].rows[0]], due: []), summary: "Done.") == "Done.")
+    }
+
+    @Test func aSummaryIsOneCappedLineOfPlainText() {
+        #expect(Digest.plain(nil) == nil && Digest.plain("") == nil && Digest.plain("\n\t ") == nil)
+        #expect(Digest.plain("One.\n\nTwo.\tThree.") == "One. Two. Three.")
+        let long = String(repeating: "word ", count: 200)
+        #expect(Digest.plain(long)?.count == Digest.summaryLimit)
+    }
+
     // MARK: R8 — the watermark
 
     @Test func watermarkMovesToWhatWasCovered() {
@@ -234,6 +305,8 @@ struct DigestModelTests {
     final class Recorder {
         var last: DigestNotification?
         var count = 0
+        /// Every body scheduled, in order (nil: the digest was taken back).
+        var bodies: [String?] = []
     }
 
     init() {
@@ -243,13 +316,19 @@ struct DigestModelTests {
         model.deliverDigest = { digest in
             recorder.last = digest
             recorder.count += 1
+            recorder.bodies.append(digest?.body)
         }
     }
 
-    /// Turn the digest on (hourly) and wait for the refresh that starts
-    /// its watermark; returns that moment.
+    /// Turn the digest on and wait for the refresh that starts its
+    /// watermark; returns that moment. Daily, half a day from now: no
+    /// slot passes under a test that runs near the top of an hour.
     private func turnOn() async -> Date {
-        model.digestSchedule.frequency = .hourly
+        let parts = Calendar.current.dateComponents([.hour, .minute], from: Date())
+        var schedule = DigestSchedule()
+        schedule.frequency = .daily
+        schedule.minuteOfDay = ((parts.hour ?? 0) * 60 + (parts.minute ?? 0) + 12 * 60) % (24 * 60)
+        model.digestSchedule = schedule
         await model.digestRefresh?.value
         return Date()
     }
@@ -353,6 +432,95 @@ struct DigestModelTests {
         #expect(model.bannersNow(for: [digestRow("w2"), digestRow("p2", account: "me@personal.test")]).map(\.id) == ["w2"])
     }
 
+    // MARK: R17–R23 — the written summary
+
+    /// The digest on, one important and one routine new thread in it.
+    private func digestWithOneEvent() async -> Date {
+        let start = await turnOn()
+        engine.insert([digestRow("n1", from: "Ana", subject: "Contract draft", at: start.addingTimeInterval(60), priority: .high),
+                       digestRow("n2", from: "Shop", subject: "Receipt", at: start.addingTimeInterval(90))])
+        await model.settleReloads()
+        return start.addingTimeInterval(120)
+    }
+
+    private let counts = "1 important, 1 other\nAna: Contract draft\nShop: Receipt"
+
+    @Test func summaryIsWrittenAfterTheDigestAndKept() async throws {
+        engine.onDeviceAI = true
+        engine.digestSummaryAnswer = .success("Ana needs your sign-off on the contract by Friday.")
+        let now = await digestWithOneEvent()
+        delivered.bodies = []
+        await model.refreshDigest(now: now)
+        // The digest is there at once, with its counts: it does not wait.
+        #expect(delivered.bodies == [counts])
+        await model.digestSummaryTask?.value
+        let written = "Ana needs your sign-off on the contract by Friday. 1 other email."
+        #expect(delivered.bodies == [counts, written])
+        #expect(delivered.last?.summary == "Ana needs your sign-off on the contract by Friday.")
+        #expect(engine.digestSummariesAsked == [[Digest.Event(threadId: "n1", kind: .important)]])
+
+        // The same threads at the next sync: the summary it has, no model.
+        await model.refreshDigest(now: now.addingTimeInterval(30))
+        await model.digestSummaryTask?.value
+        #expect(delivered.bodies.last == written && engine.digestSummariesAsked.count == 1)
+
+        // Another thread that matters: counts until it is written again.
+        engine.insert([digestRow("n3", from: "Bank", subject: "Statement", at: now.addingTimeInterval(40), suggestion: .needsReply)])
+        await model.settleReloads()
+        engine.digestSummaryAnswer = .success("The bank asks you to confirm. Ana needs your sign-off.")
+        await model.refreshDigest(now: now.addingTimeInterval(60))
+        #expect(delivered.bodies.last == "1 important, 1 needs a reply, 1 other\nAna: Contract draft\nBank: Statement\nShop: Receipt")
+        await model.digestSummaryTask?.value
+        #expect(delivered.bodies.last == "The bank asks you to confirm. Ana needs your sign-off. 1 other email.")
+        #expect(engine.digestSummariesAsked.count == 2)
+        #expect(engine.digestSummariesAsked.last?.map(\.threadId) == ["n3", "n1"])
+    }
+
+    @Test func withoutAModelOrWithTheSwitchOffTheCountsStay() async {
+        // No model of the app's own: nobody is asked, the counts stay.
+        let now = await digestWithOneEvent()
+        await model.refreshDigest(now: now)
+        await model.digestSummaryTask?.value
+        #expect(delivered.last?.body == counts && delivered.last?.summary == nil)
+        #expect(engine.digestSummariesAsked.isEmpty)
+
+        // A model, but the switch off.
+        engine.onDeviceAI = true
+        model.digestSummarize = false
+        await model.digestRefresh?.value
+        await model.digestSummaryTask?.value
+        #expect(model.digestSummaryTask == nil && engine.digestSummariesAsked.isEmpty)
+        #expect(delivered.last?.body == counts && model.digestState?.summaryKey == nil)
+        #expect((try? engine.prefs()["digest.summarize"]) as? Bool == false)
+    }
+
+    @Test func aModelThatFailsIsNotAskedAboutTheSameThreadsAgain() async {
+        engine.onDeviceAI = true
+        engine.digestSummaryAnswer = .failure(.invalid("The model is not ready."))
+        let now = await digestWithOneEvent()
+        await model.refreshDigest(now: now)
+        await model.digestSummaryTask?.value
+        #expect(delivered.last?.body == counts)
+        #expect(engine.digestSummariesAsked.count == 1)
+        await model.refreshDigest(now: now.addingTimeInterval(30))
+        await model.digestSummaryTask?.value
+        #expect(delivered.last?.body == counts && engine.digestSummariesAsked.count == 1)
+    }
+
+    @Test func withNoTimeLeftNothingIsWrittenNow() async {
+        engine.onDeviceAI = true
+        engine.digestSummaryAnswer = .success("Ana needs your sign-off.")
+        let now = await digestWithOneEvent()
+        // A push with no budget left: the counts, and no model call.
+        await model.refreshDigest(now: now, summaryTime: nil)
+        #expect(model.digestSummaryTask == nil && engine.digestSummariesAsked.isEmpty)
+        #expect(delivered.last?.body == counts)
+        // The next sync has the time.
+        await model.refreshDigest(now: now.addingTimeInterval(30))
+        await model.digestSummaryTask?.value
+        #expect(delivered.last?.body == "Ana needs your sign-off. 1 other email.")
+    }
+
     @Test func tapOpensExactlyThoseThreads() async throws {
         engine.insert([digestRow("d1", from: "Ana", priority: .high), digestRow("d2", from: "Shop")])
         await model.settleReloads()
@@ -368,5 +536,11 @@ struct DigestModelTests {
         // A row: the sheet closes and its thread opens.
         model.openFromDigest(model.digestSections[0].rows[0])
         #expect(model.digestSheet == nil && model.pendingThreadId == "d1")
+
+        // The summary the notification carried stands over them, as text.
+        model.openDigest(threadIds: ["d1"], summary: "Ana needs your sign-off.\nBy Friday.")
+        #expect(model.digestSheet?.summary == "Ana needs your sign-off. By Friday.")
+        model.openDigest(threadIds: ["d1"])
+        #expect(model.digestSheet?.summary == nil)
     }
 }

@@ -97,6 +97,8 @@ struct HeyPigeonMacApp: App {
             case .background:
                 model.flushPendingSends()
                 model.flushPendingPrefs()
+                // Mail read in this visit leaves the pending digest.
+                Task { await model.refreshDigest() }
             default:
                 break
             }

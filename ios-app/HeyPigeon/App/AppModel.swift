@@ -493,6 +493,11 @@ final class AppModel {
         /// dismissed from the card, as "id@time" (`ParcelCard.entry`).
         static let parcelCard = "inbox.parcel_card"
         static let dismissedParcels = "inbox.dismissed_parcels"
+        /// Settings › Notifications › Digest: when it arrives (one JSON
+        /// object, `DigestSchedule.pref`) and "Digest instead of banners"
+        /// (unset = off). docs/specs/notification-digest.md.
+        static let digestSchedule = "digest.schedule"
+        static let digestQuiet = "digest.quiet"
     }
 
     /// The user's order of the triage labels, by id. The core lists them
@@ -754,6 +759,149 @@ final class AppModel {
     var suggestEnabled = true {
         didSet { savePref(PrefName.suggest, suggestEnabled) }
     }
+    // MARK: Digest (docs/specs/notification-digest.md; Shared/Digest.swift)
+
+    /// Settings › Notifications › Digest: off, or when the summary of
+    /// what is new arrives. Synced; each device schedules its own digest
+    /// from it, so a change here or on another device rewrites the
+    /// pending one.
+    var digestSchedule = DigestSchedule() {
+        didSet {
+            savePref(PrefName.digestSchedule, digestSchedule.pref)
+            guard digestSchedule != oldValue else { return }
+            digestRefresh = Task { [weak self] in await self?.refreshDigest() }
+        }
+    }
+    /// The refresh a change of schedule started; a test waits for it.
+    @ObservationIgnored private(set) var digestRefresh: Task<Void, Never>?
+    /// "Digest instead of banners": routine new mail waits for the
+    /// digest, important mail keeps its banner (`bannersNow`). Synced.
+    var digestQuiet = false {
+        didSet { savePref(PrefName.digestQuiet, digestQuiet) }
+    }
+    /// The Digest sheet, open on the threads of the notification tapped.
+    var digestSheet: DigestPresentation?
+    /// Its groups: read when the sheet opens and again when the store
+    /// changes while it is open, never from a view's body.
+    private(set) var digestSections: [Digest.Section] = []
+    /// False until the first read has landed (the sheet says nothing
+    /// about "nothing left" before it knows).
+    private(set) var digestLoaded = false
+    /// The watermark, the pending slot and the held banners, on this
+    /// device only (R8). nil with the digest off.
+    @ObservationIgnored private(set) var digestState: DigestState? = AppModel.storedDigestState() {
+        didSet { if persistsScheduledSends, digestState != oldValue { Self.store(digestState) } }
+    }
+    /// Where a digest goes: the system's pending notifications. A test
+    /// puts its own in, to read what would have been scheduled.
+    @ObservationIgnored var deliverDigest: @MainActor (DigestNotification?) async -> Void = { await DigestScheduler.deliver($0) }
+
+    private nonisolated static let digestStateKey = "digest.state"
+
+    private nonisolated static func storedDigestState() -> DigestState? {
+        UserDefaults.standard.data(forKey: digestStateKey).flatMap { try? JSONDecoder().decode(DigestState.self, from: $0) }
+    }
+
+    private nonisolated static func store(_ state: DigestState?) {
+        if let data = state.flatMap({ try? JSONEncoder().encode($0) }) {
+            UserDefaults.standard.set(data, forKey: digestStateKey)
+        } else {
+            UserDefaults.standard.removeObject(forKey: digestStateKey)
+        }
+    }
+
+    /// Whether the slot the pending digest waits for has passed: the
+    /// watermark is due to move even after a sync that brought nothing.
+    var digestSlotPassed: Bool { digestState.map { $0.slot <= Date() } ?? false }
+
+    /// Bring the pending digest up to date (R13): move the watermark past
+    /// a slot that has passed, give a held banner its turn when its
+    /// thread has turned out important (R11), and schedule the digest for
+    /// the next slot with what is new now — or take it back when nothing
+    /// is (R7). After every sync, when the schedule changes and when the
+    /// app goes to the background. With the digest off it does nothing
+    /// but forget what an earlier schedule left.
+    func refreshDigest(now: Date = Date()) async {
+        guard digestSchedule.isOn || digestState != nil else { return }
+        guard digestSchedule.isOn else {
+            digestState = nil
+            await deliverDigest(nil)
+            return
+        }
+        // 200, as the banners' own diff reads (NewMailNotifier.unreadInbox).
+        let unread = (try? await engine.readInBackground { store in
+            try store.threads(in: .inbox, accountId: nil, before: nil, limit: 200).filter { !$0.isRead }
+        }) ?? []
+        // No await from here to the assignment: a banner held while the
+        // rows were read (`bannersNow`) is in the state this starts from.
+        guard let next = digestSchedule.nextSlot(after: now) else { return }
+        var state = Digest.advance(digestState, next: next, now: now)
+        let release = Digest.release(held: state.held, unread: unread)
+        state.held = release.held
+        let sections = Digest.sections(unread: unread.filter { focusAllows($0) },
+                                       reminders: scheduledAcrossAccounts.filter { focusAllows($0) }, state: state)
+        state.covered = now
+        digestState = state
+        // In front the list is live, as for every new-mail banner.
+        if !AppLifecycle.isActive {
+            for row in release.announce where focusAllows(row) { await NewMailNotifier.post(row) }
+        }
+        await deliverDigest(Digest.notification(sections, at: next))
+    }
+
+    /// Whether routine banners wait for the digest right now (R9).
+    var holdsBannersForDigest: Bool { digestSchedule.isOn && digestQuiet }
+
+    /// Which of a sync's new unread threads get their banner now: the
+    /// ones the Focus that is on allows and, under "Digest instead of
+    /// banners", only the important ones (R10). The rest are remembered,
+    /// so one that turns out important at a later sync still gets its
+    /// banner (`refreshDigest`). Both apps ask here: the push handler
+    /// (NewMailNotifier.handle) and the Mac's timer (MacSyncLoop).
+    func bannersNow(for fresh: [ThreadRow]) -> [ThreadRow] {
+        let allowed = fresh.filter { focusAllows($0) }
+        guard holdsBannersForDigest else { return allowed }
+        let split = Digest.split(allowed)
+        if var state = digestState, !split.held.isEmpty {
+            state.held = Array(Set(state.held).union(split.held.map(\.id))).sorted()
+            digestState = state
+        }
+        return split.now
+    }
+
+    /// A digest notification was tapped: its threads, in a sheet (R15).
+    /// Whatever else is up closes first: one root cannot present a sheet
+    /// over another's.
+    func openDigest(threadIds: [String]) {
+        showSidebar = false
+        showSettings = false
+        showBundles = false
+        recentOpensSheet = nil
+        headersSheet = nil
+        digestLoaded = false
+        digestSections = []
+        digestSheet = DigestPresentation(threadIds: threadIds)
+    }
+
+    /// Read the open sheet's threads from the store, off the main actor:
+    /// the rows as they are now, the ones that still exist.
+    func loadDigest() async {
+        guard let sheet = digestSheet else { return }
+        let ids = sheet.threadIds
+        let rows = (try? await engine.readInBackground { store in ids.compactMap { try? store.threadRow(id: $0) } }) ?? []
+        // Another digest was opened under the read: that read is stale.
+        guard sheet == digestSheet else { return }
+        let fresh = Digest.sections(delivered: Self.unique(rows))
+        if fresh != digestSections { digestSections = fresh }
+        digestLoaded = true
+    }
+
+    /// A row of the Digest sheet was chosen: the sheet closes and its
+    /// thread opens.
+    func openFromDigest(_ row: ThreadRow) {
+        openThread(id: row.id)
+    }
+
     /// The model groups new mail into trip, shopping and project bundles.
     var autoBundlesEnabled = true {
         didSet { savePref(PrefName.autoBundles, autoBundlesEnabled) }
@@ -857,6 +1005,8 @@ final class AppModel {
         if let v = (prefs[PrefName.sendUndo] as? String).flatMap(Int.init), Self.sendUndoChoices.contains(v) { sendUndoSeconds = v }
         if let v = prefs[PrefName.mutedThreads] as? [String] { mutedThreads = v }
         if let v = prefs[PrefName.blockedSenders] as? [String] { blockedSenders = v }
+        if let v = prefs[PrefName.digestSchedule] as? [String: Any] { digestSchedule = DigestSchedule(pref: v) }
+        if let v = prefs[PrefName.digestQuiet] as? Bool { digestQuiet = v }
         adoptingPrefs = false
     }
 
@@ -1040,6 +1190,7 @@ final class AppModel {
         // The store changed (a sync brought an open): the open sheet's
         // rows are read again, here and not from the view.
         if recentOpensSheet != nil { await loadRecentOpens() }
+        if digestSheet != nil { await loadDigest() }
     }
 
     /// What a reload asks the store for now. The pages on screen, whole:
@@ -1505,13 +1656,19 @@ final class AppModel {
             // The reminders and the index follow the store: a quiet round
             // has nothing to do when no reload landed since they were last
             // brought up to date (and the index has no backlog left).
-            if !quiet || reloadCount != postSyncReloadCount || SpotlightIndexer.needsRefresh {
+            let storeMoved = !quiet || reloadCount != postSyncReloadCount
+            if storeMoved || SpotlightIndexer.needsRefresh {
                 await rescheduleReminders()
                 // What Siri and Spotlight know follows the store, same
                 // cadence as the reminder notifications.
                 await SpotlightIndexer.refresh(self)
                 postSyncReloadCount = reloadCount
             }
+            // The digest waits as a notification for its next slot and
+            // says what this sync knows (docs/specs/notification-digest.md
+            // R13). A quiet round that moved nothing leaves it alone,
+            // unless its slot has passed meanwhile.
+            if storeMoved || digestSlotPassed { await refreshDigest() }
         } catch {
             show("Sync failed: \(error.localizedDescription)")
         }
@@ -1690,6 +1847,7 @@ final class AppModel {
         showSettings = false
         recentOpensSheet = nil
         headersSheet = nil
+        digestSheet = nil
         navigate(to: .inbox)
         // The message to open the thread at (a row of Recent Opens); a
         // plain open forgets one left over from before.

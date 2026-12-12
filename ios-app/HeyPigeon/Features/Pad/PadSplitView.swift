@@ -277,6 +277,7 @@ extension PadState {
         let sheetUp = model.composeDraft != nil || model.showSettings || model.showSidebar || model.showBundles
             || model.pendingRemind != nil || model.pendingBundlePick != nil || model.askSheet != nil
             || model.summarySheet != nil || model.recentOpensSheet != nil || model.headersSheet != nil
+            || model.digestSheet != nil
         guard !sheetUp else { return }
         run(command, in: model)
     }

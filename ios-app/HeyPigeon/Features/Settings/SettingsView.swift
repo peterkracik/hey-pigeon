@@ -1252,10 +1252,12 @@ private struct NotificationsSection: View {
     /// relay: one local switch, on by default (HeyPigeonMacApp reads it).
     @AppStorage("newMailNotifications") private var newMailNotifications = true
 
-    /// The Mac always has its local switch. The phone's only row is the
-    /// relay's, so a build without the relay shows no section at all: it
-    /// used to show a switch that was off and could not be turned on.
-    private static func showsSection(canEnablePush: Bool) -> Bool {
+    /// Whether new mail has a row here: the Mac always has its local
+    /// switch, the phone's is the relay's, and a build without the relay
+    /// has none (it used to show a switch that was off and could not be
+    /// turned on). The section itself always shows: the digest needs no
+    /// relay (docs/specs/notification-digest.md).
+    private static func explainsNewMail(canEnablePush: Bool) -> Bool {
         #if os(macOS)
         true
         #else
@@ -1264,10 +1266,7 @@ private struct NotificationsSection: View {
     }
 
     var body: some View {
-        let push = model.push
-        if Self.showsSection(canEnablePush: push.canEnable) {
-            section(push)
-        }
+        section(model.push)
     }
 
     private func section(_ push: PushController) -> some View {
@@ -1297,13 +1296,90 @@ private struct NotificationsSection: View {
                 .disabled(push.busy)
             }
             if let error = push.lastError { Text(error).font(Theme.secondary).foregroundStyle(Theme.dangerText) }
+            digestRows
         } header: {
             SectionTitle("Notifications")
         } footer: {
-            Text(Self.footer).settingsFooter()
+            Text(Self.footerText(explainsNewMail: Self.explainsNewMail(canEnablePush: push.canEnable))).settingsFooter()
         }
         .menuCard()
         .onAppear { push.refreshStatus() }
+    }
+
+    /// Digest: how often, at which hours or on which day and time, and
+    /// whether routine banners wait for it. The same rows on every
+    /// platform; the schedule is the model's (`AppModel.digestSchedule`,
+    /// synced), the slots are `DigestSchedule.nextSlot`.
+    @ViewBuilder private var digestRows: some View {
+        @Bindable var model = model
+        let schedule = model.digestSchedule
+        Picker("Digest", selection: $model.digestSchedule.frequency) {
+            ForEach(DigestSchedule.Frequency.allCases, id: \.self) { frequency in
+                Text(frequency.title).tag(frequency)
+            }
+        }
+        .settingsMenuValue()
+        if schedule.frequency == .hours {
+            Menu {
+                ForEach(0..<24, id: \.self) { hour in
+                    Toggle(Digest.hourLabel(hour), isOn: Binding(
+                        get: { model.digestSchedule.hours.contains(hour) },
+                        set: { on in model.digestSchedule = model.digestSchedule.toggling(hour: hour, on: on) }
+                    ))
+                }
+            } label: {
+                HStack {
+                    Text("Hours").foregroundStyle(Theme.textPrimary)
+                    Spacer()
+                    Text(Digest.hoursLabel(schedule.hours)).foregroundStyle(Theme.textSecondary).lineLimit(1)
+                }
+            }
+            .labelOnlyMenu()
+        }
+        if schedule.frequency == .weekly {
+            Picker("Day", selection: $model.digestSchedule.weekday) {
+                ForEach(DigestSchedule.weekdays(), id: \.self) { day in
+                    Text(Calendar.current.weekdaySymbols[day - 1]).tag(day)
+                }
+            }
+            .settingsMenuValue()
+        }
+        if schedule.frequency == .daily || schedule.frequency == .weekly {
+            DatePicker("Time", selection: Binding(
+                get: { Self.time(schedule.minuteOfDay) },
+                set: { model.digestSchedule.minuteOfDay = Self.minuteOfDay($0) }
+            ), displayedComponents: .hourAndMinute)
+        }
+        if schedule.isOn {
+            Toggle(isOn: $model.digestQuiet) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Digest instead of banners")
+                    Text("New mail waits for the digest. Mail the app has marked high priority or Need reply still gets its banner, as soon as the app has sorted it.")
+                        .font(Theme.secondary).foregroundStyle(Theme.textTertiary)
+                }
+            }
+            .tint(Theme.switchOn)
+        }
+    }
+
+    /// Today at that many minutes after midnight, for the time picker.
+    private static func time(_ minuteOfDay: Int) -> Date {
+        Calendar.current.date(bySettingHour: minuteOfDay / 60, minute: minuteOfDay % 60, second: 0, of: Date()) ?? Date()
+    }
+
+    private static func minuteOfDay(_ date: Date) -> Int {
+        let parts = Calendar.current.dateComponents([.hour, .minute], from: date)
+        return (parts.hour ?? 8) * 60 + (parts.minute ?? 0)
+    }
+
+    /// Privacy copy, and the timing said as it is: the digest is a local
+    /// notification scheduled ahead and rewritten after each sync; the
+    /// system, not the app, decides when the app runs in the background.
+    static let digestFooter = "The digest is put together on this \(Device.name) from mail already here: no mail leaves it for the digest and no AI writes it. When it arrives is a setting like the others and syncs to your other devices. It arrives at the time you chose and says what the app had synced by then; while the app is closed that can be a little behind. With nothing new there is no digest. Tap it to see its mail."
+
+    /// The new-mail paragraph where new mail has a row, then the digest's.
+    static func footerText(explainsNewMail: Bool) -> String {
+        explainsNewMail ? footer + "\n\n" + digestFooter : digestFooter
     }
 
     static let footer: String = {

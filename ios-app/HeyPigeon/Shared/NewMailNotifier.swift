@@ -31,6 +31,9 @@ enum NewMailNotifier {
     /// iOS gives a background fetch about 30 s; leave headroom for the
     /// completion handler.
     private static let budget: Duration = .seconds(25)
+    /// Less than this left of the budget is not worth starting a triage
+    /// round in (`handle`, the digest's quiet mode).
+    private static let minimumSortTime: Duration = .seconds(3)
 
     /// What a push-driven fetch reports back: UIKit's own result on iOS;
     /// the Mac's delegate has no completion handler, so the same three
@@ -47,6 +50,7 @@ enum NewMailNotifier {
         let before = Set(unreadInbox(model, accountId: accountId).map(\.id))
 
         let engine = model.engine
+        let started = ContinuousClock.now
         let changed: Bool
         do {
             changed = try await withTimeout(budget) {
@@ -61,16 +65,29 @@ enum NewMailNotifier {
             return .failed
         }
 
-        let fresh = unreadInbox(model, accountId: accountId).filter { !before.contains($0.id) }
+        var fresh = unreadInbox(model, accountId: accountId).filter { !before.contains($0.id) }
         // In front, the list is live and a banner would be noise.
         if !AppLifecycle.isActive {
-            // A Focus filter narrows the banners to its account.
-            for row in fresh where model.focusAllows(row) {
+            // "Digest instead of banners" lets only important mail through,
+            // and a push syncs one account without sorting its new mail
+            // (the triage rides `syncAll`). One triage round in what is
+            // left of the budget, so a high-priority mail is known as one
+            // now (docs/specs/notification-digest.md R11).
+            let left = budget - started.duration(to: .now)
+            if model.holdsBannersForDigest, left > minimumSortTime, fresh.contains(where: { !Digest.breaksThrough($0) }) {
+                _ = try? await withTimeout(left) { _ = await engine.analyzePending() }
+                fresh = unreadInbox(model, accountId: accountId).filter { !before.contains($0.id) }
+            }
+            // A Focus filter narrows the banners to its account; the
+            // digest's quiet mode to what is important.
+            for row in model.bannersNow(for: fresh) {
                 await post(row)
             }
         }
         model.reloadAccounts()
         model.reload()
+        // The pending digest says what this sync brought.
+        await model.refreshDigest()
         await refreshBadge(model)
         return changed || !fresh.isEmpty ? .newData : .noData
     }

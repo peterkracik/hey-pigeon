@@ -63,9 +63,10 @@ final class MacSyncLoop {
         await model.sync(quiet: true)
         guard notificationsEnabled, !AppLifecycle.isActive else { return }
         // A Focus filter (Intents/FocusFilter.swift) narrows the banners
-        // to its account.
-        let fresh = await unreadInbox(model).filter { !before.contains($0.id) && model.focusAllows($0) }
-        for row in fresh {
+        // to its account, "Digest instead of banners" to what is important
+        // (AppModel.bannersNow; the round above has sorted the new mail).
+        let fresh = await unreadInbox(model).filter { !before.contains($0.id) }
+        for row in model.bannersNow(for: fresh) {
             await NewMailNotifier.post(row)
         }
     }

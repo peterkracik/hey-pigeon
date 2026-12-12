@@ -1,6 +1,6 @@
 # Notification digest
 
-Status: Implemented — PR to follow (Swift not yet compiled: `ios-ci` and `macos-ci` run on the PR)
+Status: Implemented — PR to follow (not Verified: no Swift was compiled, `ios-ci` and `macos-ci` run on the PR)
 Related: `docs/ios.md` ("New-mail push", "Reminder notifications"),
 `docs/ios-intelligence.md` ("Suggestions for new mail", "Agentic triage"),
 `ios-app/HeyPigeon/Shared/NewMailNotifier.swift`,
@@ -134,7 +134,8 @@ the user's own Drive channel with the other settings. The triage round
 of R11 is the same round every sync already runs, with the user's
 configured classifier. Privacy sentence (Settings › Notifications
 footer): "The digest is put together on this <device> from mail already
-here: nothing is sent anywhere for it and no AI writes it."
+here: no mail leaves it for the digest and no AI writes it. When it
+arrives is a setting like the others and syncs to your other devices."
 
 ## Platform matrix
 
@@ -171,7 +172,7 @@ here: nothing is sent anywhere for it and no AI writes it."
 
 ## Acceptance criteria
 
-- [x] R1, R4 — `DigestTests.slotsFollowTheSchedule`, `DigestTests.hoursKeepAtLeastOne`
+- [x] R1, R4 — `DigestTests.slotsFollowTheSchedule`, `DigestTests.hoursKeepAtLeastOne`, `DigestTests.weekdaysStartWhereTheWeekDoes`
 - [x] R3 — `DigestTests.scheduleSurvivesThePref`, `DigestModelTests.prefsAreSavedAndAdopted`
 - [x] R5, R6 — `DigestTests.sectionsCountEachThreadOnce`, `DigestTests.summaryWords`, `DigestTests.linesNameSenderAndSubject`
 - [x] R7 — `DigestModelTests.nothingNewDeliversNothing`
@@ -180,7 +181,8 @@ here: nothing is sent anywhere for it and no AI writes it."
 - [x] R11 — `DigestTests.heldBannersAreReleasedOnce`
 - [x] R12 — `DigestModelTests.focusNarrowsTheDigest`
 - [x] R13 — `DigestModelTests.refreshSchedulesTheNextSlot`
-- [x] R15 — `DigestModelTests.tapOpensExactlyThoseThreads`
+- [x] R14 — no test: both delegates' `willPresent` are unchanged and show only reminders in front
+- [x] R15 — `DigestModelTests.tapOpensExactlyThoseThreads`, `DigestTests.deliveredThreadsAreGroupedAsTheyAreNow`
 - [x] Same wording on every platform: the strings are `DigestSchedule.Frequency.title`, `Digest.Kind.title`, `Digest.summary` and the one `NotificationsSection`
 - [x] `MockEngine` covers the new operations — none were added
 - [ ] `rust-ci`, `ios-ci`, `macos-ci` green — `rust-ci`'s commands pass locally (no crate changed); the two Swift workflows run on the PR
@@ -211,5 +213,32 @@ here: nothing is sent anywhere for it and no AI writes it."
 
 ## Verification
 
-See the report at the end of the implementing change; copied here once
-CI has run.
+2026-12-12, on Linux: the Rust checks ran, no Swift was compiled. The
+tests named above are written and read against the code but have not
+run; `ios-ci` and `macos-ci` decide.
+
+```
+Spec: docs/specs/notification-digest.md   Verdict: Not verified (Swift unbuilt; code read against the spec, no rule found failing)
+
+Rules           R1 SettingsView.swift:1313 (digestRows) · R2 SettingsView.swift:1313, AppModel.holdsBannersForDigest
+                R3 AppModel.swift:499 (PrefName), loadPrefs · R4 Digest.swift:56 (nextSlot)
+                R5 Digest.swift:229 · R6 Digest.swift:210, 246, 256 · R7 Digest.swift:267, DigestScheduler.deliver:336
+                R8 Digest.swift:283 (advance), AppModel.refreshDigest:824 · R9/R10 AppModel.bannersNow:861, Digest.swift:201, 298
+                R11 NewMailNotifier.swift:78 (triage round), Digest.swift:305 (release) · R12 AppModel.refreshDigest, bannersNow (focusAllows)
+                R13 AppModel.swift:1671 (sync), NewMailNotifier.swift:90, HeyPigeonApp.swift:73, HeyPigeonMacApp.swift:101
+                R14 AppDelegate / MacAppDelegate willPresent (unchanged) · R15 AppDelegate.swift:76, MacAppDelegate.swift:88, DigestSheet
+                R16 no network call anywhere in Digest.swift; one unified read (accountId: nil)
+Parity          iPhone = iPad = Mac: one `AppModel.refreshDigest`, one `bannersNow`, one `DigestSheet`, one `NotificationsSection`;
+                the platform files only hand over (delegates, the two roots' `.sheet`, the two `.background` hooks, MacSyncLoop).
+                Differences found are the five under "Platform differences"; no bare `#if` in the feature's files.
+Layering        No rule in a view; no core or bridge change; state per device in UserDefaults, prefs through `savePref`.
+Tests / CI      rust: `cargo fmt --all -- --check` and rust-ci's `cargo test` pass locally (no crate changed) ·
+                ios-ci not run · macos-ci not run
+Not checked     That the Swift compiles and the Swift tests pass (no toolchain here). On a device: that the notification
+                fires at the slot with the app suspended or quit, that a rewrite replaces the pending request and a new
+                digest replaces a delivered one, the 25-second budget with a real triage round in a push wake, the
+                Settings rows' look (the Hours menu, the time picker in the Mac's form), the sheet on the Mac.
+Drift / fixes   Adjacent, not changed: docs/ios-intelligence.md says push-driven syncs run the suggestion pass; a push
+                for a known account runs `sync_now`, which does not (hence R11). The Mac's "New mail" switch is not
+                read by the push handler (`NewMailNotifier.handle`), which the Mac build never reaches today.
+```

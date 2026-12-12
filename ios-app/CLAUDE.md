@@ -74,7 +74,11 @@ HeyPigeonTests/    Swift Testing over MockEngine; Evaluations/ for the prompt ha
   its watermark are `Digest`'s and `DigestSchedule`'s pure functions
   (`Shared/Digest.swift`). Whoever posts new-mail banners asks
   `AppModel.bannersNow(for:)` which ones: it applies the Focus filter and
-  "Digest instead of banners". No model call and nothing to the relay.
+  "Digest instead of banners". Nothing goes to the relay. Its summary
+  comes from the core (`MailEngine.digestSummary`: Apple's models only,
+  a capped input) and is written after the digest is scheduled, never
+  on its way (`writeDigestSummary`); the counts are always the fallback.
+  A model's words are plain text: `Digest.plain`, `Text(verbatim:)`.
 - **The network path is `Connectivity.shared`.** Offline shows as a line
   over the list (`OfflineBar`) with `AppModel.queuedChanges`; bodies are
   fetched ahead of a tap only on an unmetered path

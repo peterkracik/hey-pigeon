@@ -154,8 +154,10 @@ Digest: a summary of what is new (important, need a reply, reminders due,
 the rest) every hour, a few times a day, daily or weekly. `Shared/Digest.swift`
 holds the schedule's slots, what a digest counts and its watermark as pure
 functions, and `DigestScheduler`, the one pending local notification;
-`AppModel.refreshDigest` rewrites it after every sync. It needs no relay and
-calls no model. "Digest instead of banners" (`AppModel.bannersNow`) holds
+`AppModel.refreshDigest` rewrites it after every sync. It needs no relay.
+With "Summarize with AI" its text is a few sentences from one of Apple's
+models (`MailEngine.digestSummary`; the core decides who answers and what is
+read), written after the digest is scheduled; the counts are the fallback. "Digest instead of banners" (`AppModel.bannersNow`) holds
 routine banners and lets high-priority and Need reply mail through.
 
 **Push relay (optional).** `../relay/README.md` and `../terraform/README.md`.

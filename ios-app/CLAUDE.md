@@ -66,6 +66,19 @@ HeyPigeonTests/    Swift Testing over MockEngine; Evaluations/ for the prompt ha
   `NewMailNotifier` (`registerActions`, `perform`) for both apps; each
   app delegate only hands the action over. In the background the phone
   holds a `BackgroundGrace` until the change has left the outbox.
+- **The digest is a notification that waits.** One pending local
+  notification for the next slot (`DigestScheduler`), rewritten by
+  `AppModel.refreshDigest` after every sync: iOS does not run the app on
+  the minute, so nothing is posted "when the time comes"
+  (`../docs/specs/notification-digest.md`). What it counts, its slots and
+  its watermark are `Digest`'s and `DigestSchedule`'s pure functions
+  (`Shared/Digest.swift`). Whoever posts new-mail banners asks
+  `AppModel.bannersNow(for:)` which ones: it applies the Focus filter and
+  "Digest instead of banners". Nothing goes to the relay. Its summary
+  comes from the core (`MailEngine.digestSummary`: Apple's models only,
+  a capped input) and is written after the digest is scheduled, never
+  on its way (`writeDigestSummary`); the counts are always the fallback.
+  A model's words are plain text: `Digest.plain`, `Text(verbatim:)`.
 - **The network path is `Connectivity.shared`.** Offline shows as a line
   over the list (`OfflineBar`) with `AppModel.queuedChanges`; bodies are
   fetched ahead of a tap only on an unmetered path

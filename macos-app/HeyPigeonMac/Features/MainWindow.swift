@@ -164,6 +164,7 @@ struct MainWindow: View {
         }
         .sheet(item: $model.askSheet) { p in AskSheet(question: p.question) }
         .sheet(item: $model.recentOpensSheet) { _ in RecentOpensView() }
+        .sheet(item: $model.digestSheet) { _ in DigestSheet() }
         .sheet(isPresented: $state.showShortcuts) { ShortcutsSheet() }
         .sheet(isPresented: $state.showTriage) {
             NavigationStack { TriageJournalView() }

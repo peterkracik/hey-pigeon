@@ -62,9 +62,22 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         didReceive response: UNNotificationResponse,
         withCompletionHandler completionHandler: @escaping () -> Void
     ) {
-        let threadId = response.notification.request.content.userInfo["threadId"] as? String
+        let userInfo = response.notification.request.content.userInfo
+        let threadId = userInfo["threadId"] as? String
+        // A digest carries its threads instead of one
+        // (docs/specs/notification-digest.md R15).
+        let digest = userInfo[DigestScheduler.threadIdsKey] as? [String]
+        let digestSummary = userInfo[DigestScheduler.summaryKey] as? String
         let action = response.actionIdentifier
         completionHandler()
+        if let digest {
+            guard action == UNNotificationDefaultActionIdentifier else { return }
+            Task { @MainActor in
+                guard let model = try? await IntentSupport.model() else { return }
+                model.openDigest(threadIds: digest, summary: digestSummary)
+            }
+            return
+        }
         guard let threadId else { return }
         Task { @MainActor in
             // A button pressed with the app not running starts it in the

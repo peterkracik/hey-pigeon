@@ -1701,6 +1701,15 @@ protocol MailEngine: AnyObject {
     func aiTranslate(text: String, source: String?, target: String, expectedProvider: String?) async throws -> String
     func aiSummarizeThread(subject: String, items: [(from: String, snippet: String)]) async throws -> String
     func aiSummarizeGroup(items: [(from: String, subject: String, snippet: String)]) async throws -> String
+    /// A few plain sentences about the digest's threads that matter
+    /// (docs/specs/notification-digest.md R17–R23), most pressing first;
+    /// `today` is the date in the user's words. Only the app's own models
+    /// answer, in the user's order, never a keyed provider: the core
+    /// decides, and what the model reads (crates/ffi/src/digest.rs). nil
+    /// when nobody is there to write one or "Summarize with AI" is off;
+    /// throws when the model failed. May fetch a body, so never on the
+    /// way of something that cannot wait.
+    func digestSummary(events: [Digest.Event], today: String) async throws -> String?
     /// The system prompts the engine runs (summary, thread summary, draft
     /// reply, edit) — what the evaluation harness scores variants against.
     func aiPrompts() -> AIPrompts

@@ -160,7 +160,7 @@ impl Engine {
 }
 
 /// The newest message that is mail, not one of the user's unsent drafts.
-fn newest_mail(messages: &[Message]) -> Option<&Message> {
+pub(crate) fn newest_mail(messages: &[Message]) -> Option<&Message> {
     messages
         .iter()
         .rev()
@@ -170,13 +170,19 @@ fn newest_mail(messages: &[Message]) -> Option<&Message> {
 /// Plain text, else the snippet, cut to `SUGGEST_BODY_CHARS` on a char
 /// boundary.
 fn body_for_model(m: &Message) -> String {
+    message_text(m, SUGGEST_BODY_CHARS)
+}
+
+/// A message's plain text, else its snippet, cut to `max` characters on a
+/// char boundary: what a model is shown of a mail (here and digest.rs).
+pub(crate) fn message_text(m: &Message, max: usize) -> String {
     let text = m
         .body_text
         .as_deref()
         .filter(|t| !t.trim().is_empty())
         .unwrap_or(&m.snippet)
         .trim();
-    text.chars().take(SUGGEST_BODY_CHARS).collect()
+    text.chars().take(max).collect()
 }
 
 /// A reminder in the past or more than a year out is dropped: offering

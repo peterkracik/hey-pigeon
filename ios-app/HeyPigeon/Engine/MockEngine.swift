@@ -697,6 +697,30 @@ final class MockEngine: MailEngine {
         try? await Task.sleep(for: .milliseconds(500))
         return "\(items.first?.from ?? "They") is waiting on you about \"\(subject)\"."
     }
+    /// What `digestSummary` was asked about, call by call, and what it
+    /// answers instead of its own sentence (a test's script).
+    private(set) var digestSummariesAsked: [[Digest.Event]] = []
+    var digestSummaryAnswer: Result<String?, MockError>?
+
+    /// The core's rule (crates/ffi/src/digest.rs): nobody answers with
+    /// the switch off or without one of the app's own models — a keyed
+    /// provider is never asked — and only the first few threads the store
+    /// knows are written about, one sentence each.
+    func digestSummary(events: [Digest.Event], today: String) async throws -> String? {
+        guard prefStore["digest.summarize"] as? Bool ?? true, onDeviceAI || cloudAI else { return nil }
+        let known = events.prefix(Digest.summarizedThreads).compactMap { event in rows[event.threadId].map { (event.kind, $0) } }
+        guard !known.isEmpty else { return nil }
+        digestSummariesAsked.append(events)
+        if let digestSummaryAnswer { return try digestSummaryAnswer.get() }
+        return known.map { kind, row -> String in
+            let who = row.leadSenderName ?? row.fromSummary
+            switch kind {
+            case .needReply: return "\(who) waits for your reply about \(row.subject)."
+            case .reminder: return "Your reminder about \(row.subject) came due."
+            case .important, .other: return "\(who) wrote about \(row.subject)."
+            }
+        }.joined(separator: " ")
+    }
     func aiSummarizeGroup(items: [(from: String, subject: String, snippet: String)]) async throws -> String {
         try? await Task.sleep(for: .milliseconds(500))
         return "You've got \(items.count) active emails; \(items.first?.from ?? "someone") wants a look at \"\(items.first?.subject ?? "")\"."

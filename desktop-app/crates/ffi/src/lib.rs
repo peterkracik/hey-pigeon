@@ -20,6 +20,7 @@ uniffi::setup_scaffolding!();
 mod ai;
 mod bundles;
 mod contacts;
+mod digest;
 mod engine;
 mod keyed;
 mod mailbox;
@@ -32,6 +33,7 @@ mod types;
 
 pub use ai::*;
 pub use bundles::*;
+pub use digest::*;
 pub use engine::*;
 pub use types::*;
 

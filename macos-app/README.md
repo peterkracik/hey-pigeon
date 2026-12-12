@@ -52,6 +52,7 @@ macos-app/
 | Reading | A thread in the list's place | The same, or beside the list with View › Reading Pane (⌥⌘P) on a wide window; Space previews a row in place and pages a thread; ⌘P prints or saves a PDF |
 | Sync | On open, pull, background refresh, the optional relay | Every 30 s while open (2 min in Low Power Mode, not without a network), every activation, ⇧⌘N; no push — the Mac build has no push entitlement |
 | New mail | A relay push → banner | The timer's diff → banner (Settings › Notifications), communication-style with the sender's initial, with Mark Done · Remind Me in 1 Hour · Reply |
+| Digest | Settings › Notifications › Digest: one notification at the times chosen; as fresh as the last sync | The same setting (synced) and the same notification; current at its time, since the timer syncs |
 | Siri, Spotlight, Shortcuts | App Intents, the Mail schema, the index | The same files; "Ask my inbox" and "triage my inbox" through the Mailbox menu and the palette |
 | Widgets | Unread · Next reminder · Need reply, Live Activities, Controls | The three widgets; Done and 1 h are `heypigeon://` links the app acts on |
 | Default mail app | iOS Settings › Default Apps | Settings › Default email app asks macOS to make Hey Pigeon the `mailto:` handler and shows whether it is |

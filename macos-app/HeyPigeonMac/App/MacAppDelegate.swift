@@ -74,9 +74,22 @@ final class MacAppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationC
         didReceive response: UNNotificationResponse,
         withCompletionHandler completionHandler: @escaping () -> Void
     ) {
-        let threadId = response.notification.request.content.userInfo["threadId"] as? String
+        let userInfo = response.notification.request.content.userInfo
+        let threadId = userInfo["threadId"] as? String
+        // A digest carries its threads instead of one
+        // (docs/specs/notification-digest.md R15).
+        let digest = userInfo[DigestScheduler.threadIdsKey] as? [String]
+        let digestSummary = userInfo[DigestScheduler.summaryKey] as? String
         let action = response.actionIdentifier
         completionHandler()
+        if let digest {
+            guard action == UNNotificationDefaultActionIdentifier else { return }
+            Task { @MainActor in
+                NSApp.activate()
+                AppModel.current?.openDigest(threadIds: digest, summary: digestSummary)
+            }
+            return
+        }
         guard let threadId else { return }
         Task { @MainActor in
             guard let model = AppModel.current else { return }

@@ -305,7 +305,11 @@ HeyPigeonMacTests/   the Mac window's own tests; the phone's tests run here too
   2 min in Low Power Mode, none without a network path (`Connectivity`),
   and composes new-mail banners from its diff
   (`NewMailNotifier.post`; their buttons are `NotificationActions`,
-  acted on by the shared `NewMailNotifier.perform`). The Mac build has no push entitlement — it is
+  acted on by the shared `NewMailNotifier.perform`; which of the round's
+  new threads get one is `AppModel.bannersNow`, the Focus filter and the
+  digest's quiet mode). The digest itself is the shared shell's
+  (`AppModel.refreshDigest` at the end of `sync`, a quiet round included
+  once its slot has passed; `docs/specs/notification-digest.md`). The Mac build has no push entitlement — it is
   signed with Developer ID and no provisioning profile, which also makes
   the App Group the team-prefixed name (`AppGroup.identifier` reads it
   from the Info.plist) — so push is the phone's. The build may still

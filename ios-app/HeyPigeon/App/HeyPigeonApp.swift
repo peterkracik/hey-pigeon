@@ -69,6 +69,8 @@ struct HeyPigeonApp: App {
                 model.flushPendingSends()
                 model.flushPendingPrefs()
                 AppModel.scheduleBackgroundRefresh()
+                // Mail read in this visit leaves the pending digest.
+                Task { await model.refreshDigest() }
             default:
                 break
             }
@@ -191,6 +193,7 @@ extension RootView {
                              onDismiss: { Keyboard.dismiss() }) { draft in ComposeView(draft: draft) }
             .sheet(item: $model.askSheet) { p in AskSheet(question: p.question) }
             .sheet(item: $model.recentOpensSheet) { _ in RecentOpensView() }
+            .sheet(item: $model.digestSheet) { _ in DigestSheet() }
             .overlay(alignment: .bottom) { ToastStack() }
             .disconnectedAlert()
     }

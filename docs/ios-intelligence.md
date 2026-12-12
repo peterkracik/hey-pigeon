@@ -737,6 +737,34 @@ Settings › AI › "Suggest for new mail" (`pref:ai.suggest`, synced, on
 unless turned off) shows when one of the app's models is available, and
 the footer says what is read.
 
+### The digest's summary
+
+The notification digest (`docs/specs/notification-digest.md`) leads with
+a few sentences about the mail that matters instead of counts:
+"Ana needs your sign-off on the contract by Friday. 14 other emails."
+The shell decides what a digest holds (`Digest.sections`) and hands the
+core the threads that need a reply, are important or are due reminders,
+five at most (`Digest.events`). `Engine::digest_summary`
+(`crates/ffi/src/digest.rs`) takes it from there, under the suggestion
+pass's rule: only the shell's backends answer, in the user's provider
+order (`suggestion_backend`), so a keyed provider never reads mail for
+it. It fetches a missing body, shows the model the sender, the subject
+and 800 characters of the newest message (a reminder: the preview line)
+as marked data, through the existing `AiBackend::complete` with the
+`Digest` style — no new backend method — and returns one line of plain
+text (`clean_summary`: no markup, no word that looks like a link, 320
+characters cut at a sentence). Routine mail is never sent; the app
+appends its count.
+
+The digest never waits for it: `AppModel.refreshDigest` schedules the
+notification with the summary it has for exactly these threads
+(`Digest.summaryKey`: ids, kinds, message counts) or with the counts,
+and `writeDigestSummary` rewrites it when the model has answered, within
+30 seconds — in a push only within what is left of its budget. Settings
+› Notifications › "Summarize with AI" (`pref:digest.summarize`, synced,
+on unless turned off) shows when one of the app's models is available;
+the footer says what is read. The summary is local, like suggestions.
+
 ### Attachment understanding (#67)
 
 Attachments reach the phone: `MailEngine.attachments` / `attachmentFile`

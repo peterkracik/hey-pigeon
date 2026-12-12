@@ -149,6 +149,17 @@ Private Cloud Compute one), push; `publish-ios` regenerates the profile.
 Until then the key must stay commented out — a profile without it fails
 the archive — and iOS keeps `mailto:` links for Apple Mail.
 
+**Digest.** `../docs/specs/notification-digest.md`. Settings → Notifications →
+Digest: a summary of what is new (important, need a reply, reminders due,
+the rest) every hour, a few times a day, daily or weekly. `Shared/Digest.swift`
+holds the schedule's slots, what a digest counts and its watermark as pure
+functions, and `DigestScheduler`, the one pending local notification;
+`AppModel.refreshDigest` rewrites it after every sync. It needs no relay.
+With "Summarize with AI" its text is a few sentences from one of Apple's
+models (`MailEngine.digestSummary`; the core decides who answers and what is
+read), written after the digest is scheduled; the counts are the fallback. "Digest instead of banners" (`AppModel.bannersNow`) holds
+routine banners and lets high-priority and Need reply mail through.
+
 **Push relay (optional).** `../relay/README.md` and `../terraform/README.md`.
 The app side: `Shared/PushController.swift` (the toggle, the relay URL, the
 APNs token → `Engine.registerPushToken`), `App/AppDelegate.swift` (token and
@@ -159,7 +170,8 @@ name on the `ios` GitHub environment for CI builds) bakes the relay into the
 build, like the OAuth client. The URL is never shown in the UI: Settings →
 Notifications has the on/off toggle (on by default) with one status line
 under it — registration state and until when the mailbox is watched. A build
-without a relay shows no Notifications section on the phone. "Has a relay"
+without a relay has no new-mail row on the phone; the section still shows,
+for the digest. "Has a relay"
 (`PushController.isBaked`) and "can be pushed to" (`canEnable`) are two
 things: the Mac build carries the relay for read status and is never
 offered push. `AppModel` hands the URL to the engine at launch
